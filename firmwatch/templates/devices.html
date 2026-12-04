@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% from "_macros.html" import badge, source %}
+{% block title %}Devices{% endblock %}
+{% block main %}
+<h1>Devices</h1>
+{% for p in products %}
+<section class="panel">
+  <header>
+    <h2>{{ p.row["name"] }}</h2>
+    {{ badge(states, p.state) }}
+  </header>
+  <div class="pad">
+    <dl class="facts">
+      <dt>Latest</dt>
+      <dd class="num">{{ p.row["latest"] or ("Read by hand on the vendor page" if p.row["reader"] == "none" else "Not known") }}</dd>
+      {% if p.row["reader"] != "none" %}
+      <dt>Checked</dt>
+      <dd>{{ p.row["checked"] | ago }}{% if p.row["error"] %}: {{ p.row["error"] }}{% endif %}</dd>
+      {% endif %}
+      {% if p.row["query"] %}
+      <dt>Installed read</dt>
+      <dd>{{ p.row["devices_read"] | ago }}{% if p.row["devices_error"] %}: {{ p.row["devices_error"] }}{% endif %}</dd>
+      {% endif %}
+      <dt>Source</dt>
+      <dd>{{ source(p.row) or "None" }}</dd>
+    </dl>
+  </div>
+  {% if p.devices %}
+  <div class="scroll" tabindex="0" role="region" aria-label="Devices running {{ p.row['name'] }}">
+    <table>
+      <thead><tr><th>Device</th><th>Installed</th><th>State</th></tr></thead>
+      <tbody>
+        {% for d in p.devices %}
+        <tr>
+          <td>{{ d.name or "Typed on the product's form" }}</td>
+          <td class="num" data-label="Installed">{{ d.installed }}</td>
+          <td data-label="State">{{ badge(states, d.state) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+{% else %}
+<section class="panel">
+  <div class="state">
+    <h3>No products yet</h3>
+    <p class="muted"><a href="/products#add">Add a product</a> to start watching its firmware.</p>
+  </div>
+</section>
+{% endfor %}
+{% endblock %}

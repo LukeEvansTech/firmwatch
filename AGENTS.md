@@ -1,0 +1,48 @@
+# firmwatch agent guide
+
+Single-user app: watches the firmware each vendor publishes against what every device runs, and
+alerts when a device falls behind. `README.md` covers what it does and how to run it; this file
+holds what the code does not say.
+
+- Pipeline: `firmwatch/sweep.py` `run()` (every product's latest version, every device's
+  installed version, then alerts). Vendor page readers: `sources.py`. Version comparison:
+  `versions.py`. Installed versions from Prometheus: `installed.py`. Where a device stands:
+  `status.py`, the one place pages, alerts and metrics read it from. Products and their form
+  writes: `db.py`. Pages: `web.py` and `templates/`. The scheduler, storage helpers, mail,
+  alerts, guard and metrics come from `fieldkit`; change them there, not here.
+- Deployed on the talos-cluster (`kubernetes/apps/custom/firmwatch`), which alerts on
+  `firmwatch_last_success_timestamp_seconds` from `GET /metrics`. The cluster runs the image of
+  the latest `v*` tag: a merge to `main` deploys nothing until a tag is pushed and the pin is
+  bumped.
+- Before pushing: `python -m pytest -q`, then black, isort, flake8, pylint, ruff and mypy with
+  the configs in `.github/linters/`.
+
+## Review rules
+
+- **This app watches; it never updates.** It reads version numbers from vendor pages and
+  Prometheus only. Never download, store, run or flash a firmware file, and never contact or
+  sign in to a device: installed versions come from the fleet exporters' series.
+- **Mark alerted only after the send succeeded.** `products.alerted` moves after
+  `notify.send` returned `sent` (or, with no alert channel, after the mail went).
+- **A failed read is not an empty one.** A failed check keeps the last good latest version and
+  shows "Check failed", never "Up to date"; a failed Prometheus query keeps the devices last
+  read. A run that read no version is not a success.
+- **A version a scheme cannot read is unknown, never older.** Comparison is per scheme in
+  `versions.py`, each with tests; never compare version strings directly.
+- **The first read of a product is a baseline.** It is recorded and announced to nobody; so is
+  the first read after its source changes.
+- **Do not add evasion of bot checks** (browser automation to pass a check, spoofed agents,
+  captcha solving). A page that refuses a plain fetch or needs a script is a failed check, or
+  a product set to "Not read".
+- **Every scheduled pipeline alerts on the age of its last success**, not on errors or liveness.
+- **Forms:** every write names the product it acts on and carries its `rev`; the stale check is
+  part of the write (`BEGIN IMMEDIATE` read-compare-write, or a conditional statement); only
+  fields the person changed are written; values are stored as given and refused when invalid;
+  success answers 303; every write passes `guard.same_origin`; a GET never changes state. A
+  check writes a reading only to the product as it read it (`rev`).
+- **What hardware Luke owns is not in this repository**: no product list, hostnames,
+  addresses, serial numbers or which devices are behind. Products live in the database (the
+  Products page or `python -m firmwatch import`). Tests use invented devices; saved vendor pages
+  are fine.
+- **Never show or log a credential**, including a user or password in a URL. Product pages
+  with one are refused; the Prometheus address is never shown.

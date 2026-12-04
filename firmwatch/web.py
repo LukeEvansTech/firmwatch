@@ -1,0 +1,157 @@
+"""Pages. Sign-in is the cluster's job (the route sits behind the gateway); every write is a
+plain form post that checks it came from these pages and answers 303."""
+
+from __future__ import annotations
+
+import datetime as dt
+import threading
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, Form, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+from fieldkit import design, guard, metrics, runs, scheduler
+from fieldkit.db import DB
+
+from . import db as store
+from . import status, sweep, versions
+from .config import Settings
+
+HERE = Path(__file__).parent
+
+
+def ago(stamp: str | None) -> str:
+    if not stamp:
+        return "never"
+    secs = (dt.datetime.now(dt.UTC) - runs.parse(stamp).replace(tzinfo=dt.UTC)).total_seconds()
+    for size, unit in ((86400, "day"), (3600, "hour"), (60, "minute")):
+        if secs >= size:
+            n = int(secs // size)
+            return f"{n} {unit}{'s' if n != 1 else ''} ago"
+    return "just now"
+
+
+def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = False) -> FastAPI:
+    db = opened or store.open_db(s.common.db_path)
+    app = FastAPI(title="firmwatch", docs_url=None, redoc_url=None)
+    tpl = Jinja2Templates(directory=HERE / "templates")
+    tpl.env.filters["ago"] = ago
+    design.mount(app)
+    guard.warn_if_open(s.hosts)
+    app.add_middleware(guard.HostGuard, hosts=s.hosts)
+    writes = [Depends(guard.same_origin)]
+
+    def page(request: Request, name: str, nav: str, code: int = 200, **ctx):
+        all_products = ctx.pop("all_products", None) or status.products(db)
+        base = {
+            "nav": nav,
+            "version": s.common.version,
+            "sign_out_url": s.common.sign_out_url,
+            "running": runs.busy(db),
+            "last": db.one("SELECT * FROM runs ORDER BY id DESC LIMIT 1"),
+            "behind_count": sum(1 for p in all_products if p.behind),
+            "failed": [p for p in all_products if p.row["error"] or p.row["devices_error"]],
+            "states": status.STATES,
+        }
+        return tpl.TemplateResponse(request, name, base | ctx, status_code=code)
+
+    @app.get("/", response_class=HTMLResponse)
+    def updates(request: Request):
+        prods = status.products(db)
+        behind = sorted(
+            (p for p in prods if p.behind),
+            key=lambda p: p.row["latest_since"] or "",
+            reverse=True,
+        )
+        return page(request, "updates.html", "updates", all_products=prods, behind=behind)
+
+    @app.get("/devices", response_class=HTMLResponse)
+    def devices(request: Request):
+        prods = status.products(db)
+        return page(request, "devices.html", "devices", all_products=prods, products=prods)
+
+    @app.get("/products", response_class=HTMLResponse)
+    def products(request: Request):
+        return page(
+            request,
+            "products.html",
+            "products",
+            rows=db.all("SELECT * FROM products ORDER BY name"),
+            readers=store.READERS,
+            schemes=list(versions.SCHEMES),
+        )
+
+    @app.get("/runs", response_class=HTMLResponse)
+    def runs_page(request: Request):
+        rows = db.all("SELECT * FROM runs ORDER BY id DESC LIMIT 60")
+        cover = {r["id"]: sweep.coverage(db, r["id"]) for r in rows}
+        return page(
+            request,
+            "runs.html",
+            "runs",
+            rows=rows,
+            cover=cover,
+            next_at=scheduler.next_time(s.schedule, s.common.timezone),
+        )
+
+    def refused(request: Request, why: str, code: int = 400):
+        return page(request, "refused.html", "products", code=code, why=why)
+
+    def fields(form) -> dict:
+        return {f: str(form.get(f, "")) for f in store.FIELDS if f in form}
+
+    @app.post("/products", dependencies=writes)
+    async def add_product(request: Request):
+        sent = fields(await request.form())
+        new = {f: "" for f in store.FIELDS} | {"scheme": "dotted"} | sent
+        try:
+            store.add(db, new)
+        except store.Refused as e:
+            return refused(request, str(e))
+        return RedirectResponse("/products", status_code=303)
+
+    @app.post("/products/{product_id}", dependencies=writes)
+    async def change_product(request: Request, product_id: int):
+        form = await request.form()
+        try:
+            store.change(db, product_id, int(str(form.get("rev", "0"))), fields(form))
+        except ValueError as e:  # Refused, or a rev that is not a number
+            return refused(request, str(e) if isinstance(e, store.Refused) else "Bad form.")
+        except store.Stale:
+            return refused(request, STALE, 409)
+        return RedirectResponse(f"/products#p{product_id}", status_code=303)
+
+    @app.post("/products/{product_id}/remove", dependencies=writes)
+    def remove_product(request: Request, product_id: int, rev: int = Form(...)):
+        try:
+            store.remove(db, product_id, rev)
+        except store.Stale:
+            return refused(request, STALE, 409)
+        return RedirectResponse("/products", status_code=303)
+
+    @app.post("/check", dependencies=writes)
+    def check_now():
+        threading.Thread(target=sweep.run, args=(db, s, "manual"), daemon=True).start()
+        return RedirectResponse("/runs", status_code=303)
+
+    def gauges():
+        prods = status.products(db)
+        return {
+            "products": len(prods),
+            "products_behind": sum(1 for p in prods if p.behind),
+            "devices_behind": sum(len(p.behind) for p in prods),
+            "checks_failed": sum(1 for p in prods if p.row["error"]),
+        }
+
+    metrics.mount(
+        app, "firmwatch", s.common.version, lambda: runs.last_success(db, sweep.DELIVERED), gauges
+    )
+
+    if start_scheduler:
+        scheduler.start(s.schedule, s.common.timezone, lambda: sweep.run(db, s), "check")
+        if scheduler.missed(s.schedule, s.common.timezone, runs.last_started(db)):
+            threading.Thread(target=sweep.run, args=(db, s, "start"), daemon=True).start()
+    return app
+
+
+STALE = "This product was changed or removed since the page was opened. Nothing was saved."

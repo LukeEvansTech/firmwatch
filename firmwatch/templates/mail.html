@@ -1,0 +1,8 @@
+{% import "fieldkit_mail.html" as m %}
+{% call m.frame(d, subject, heading) %}
+  {% for p in due %}
+    {% set facts = (p.behind | length ~ " behind") if p.behind else "installed version unknown" %}
+    {{ m.item_links(d, p.row["name"], link("/"), p.row["latest"], facts, "Open in Firmwatch", p.row["url"], "Vendor page") }}
+  {% endfor %}
+  {{ m.end(d, coverage, link("/"), "Open Firmwatch") }}
+{% endcall %}

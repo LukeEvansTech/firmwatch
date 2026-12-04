@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en" data-app="firmwatch">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    {% if running %}<meta http-equiv="refresh" content="5" />{% endif %}
+    <title>{% block title %}{% endblock %} · Firmwatch</title>
+    <link rel="icon" href="/design/icons/firmwatch-favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/design/app.css?v={{ version }}" />
+  </head>
+  <body>
+    <header class="top">
+      <a class="mark" href="/" aria-label="Home"
+        ><img class="icon" src="/design/icons/firmwatch.svg" alt="" width="28" height="28" />Firmwatch</a
+      >
+      <nav class="tabs" aria-label="Pages">
+        <a href="/" {% if nav == 'updates' %}aria-current="page"{% endif %}
+          >Updates{% if behind_count %} <b class="num">{{ behind_count }}</b>{% endif %}</a
+        >
+        <a href="/devices" {% if nav == 'devices' %}aria-current="page"{% endif %}>Devices</a>
+        <a href="/products" {% if nav == 'products' %}aria-current="page"{% endif %}>Products</a>
+        <a href="/runs" {% if nav == 'runs' %}aria-current="page"{% endif %}>Runs</a>
+        {% if sign_out_url %}<a href="{{ sign_out_url }}">Sign out</a>{% endif %}
+      </nav>
+      <form method="post" action="/check">
+        <button class="btn" type="submit" {% if running %}disabled{% endif %}>Check now</button>
+      </form>
+    </header>
+    <main class="container">
+      <p class="status">
+        {% if running %}
+        <span><i class="dot"></i>Checking now</span>
+        {% elif last %}
+        <span
+          ><i class="dot {{ {'success': 'ok', 'partial': 'warn'}.get(last['status'], 'bad') }}"></i
+          >Last check {{ (last["finished"] or last["started"]) | ago }}{% if last["status"] != "success" %}: {{ last["status"] }}{% endif %}</span
+        >
+        {% else %}
+        <span><i class="dot warn"></i>Nothing checked yet</span>
+        {% endif %}
+        {% for p in failed %}
+        <span><i class="dot bad"></i>{{ p.row["name"] }}: {{ p.row["error"] or ("installed versions not read: " ~ p.row["devices_error"]) }}</span>
+        {% endfor %}
+      </p>
+      {% block main %}{% endblock %}
+    </main>
+    <p class="foot">Firmwatch <span class="num">{{ version }}</span></p>
+  </body>
+</html>
