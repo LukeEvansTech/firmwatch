@@ -1,0 +1,174 @@
+"""The schema, and the one place a product is written.
+
+A product is a vendor source for the latest version plus where its installed version comes
+from: a Prometheus query (one series per device) or a version typed on its form. Writes are
+stored as given and refused when invalid; a form's write changes only the fields the person
+changed, and only if nobody changed the product since the form was drawn (``rev``).
+"""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from fieldkit import runs
+from fieldkit.db import DB
+
+from . import versions
+
+READERS = {
+    "mikrotik": "RouterOS feed",
+    "supermicro": "Supermicro download centre",
+    "apc": "Schneider document page",
+    "truenas": "TrueNAS train manifest",
+    "pattern": "Page searched with a pattern",
+    "none": "Not read (check by hand)",
+}
+COMPONENTS = ("", "bios", "bmc")
+FIELDS = (
+    "name",
+    "reader",
+    "url",
+    "component",
+    "pattern",
+    "scheme",
+    "query",
+    "device_label",
+    "version_label",
+    "installed",
+)
+
+SCHEMA = runs.SCHEMA + """
+CREATE TABLE IF NOT EXISTS products (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    reader TEXT NOT NULL,
+    url TEXT NOT NULL DEFAULT '',
+    component TEXT NOT NULL DEFAULT '',
+    pattern TEXT NOT NULL DEFAULT '',
+    scheme TEXT NOT NULL DEFAULT 'dotted',
+    query TEXT NOT NULL DEFAULT '',
+    device_label TEXT NOT NULL DEFAULT '',
+    version_label TEXT NOT NULL DEFAULT '',
+    installed TEXT NOT NULL DEFAULT '',
+    rev INTEGER NOT NULL DEFAULT 1,
+    latest TEXT,
+    latest_since TEXT,
+    checked TEXT,
+    error TEXT,
+    alerted TEXT,
+    devices_read TEXT,
+    devices_error TEXT
+);
+CREATE TABLE IF NOT EXISTS devices (
+    product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    device TEXT NOT NULL,
+    installed TEXT NOT NULL,
+    PRIMARY KEY (product_id, device)
+);
+"""
+
+_LABEL = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+class Refused(ValueError):
+    """A write that was not made, with the reason to show."""
+
+
+class Stale(Exception):
+    """The product changed (or went) since the form was drawn; nothing was written."""
+
+
+def open_db(path: Path) -> DB:
+    db = DB(path, SCHEMA)
+    with runs.only(db):  # marks a sweep a restart cut off, unless one is alive right now
+        pass
+    return db
+
+
+def check(p: dict) -> None:
+    """Refuse a product that cannot work. Values are never rewritten, only refused."""
+    if not p["name"].strip() or len(p["name"]) > 120:
+        raise Refused("A name is needed, at most 120 characters.")
+    if p["reader"] not in READERS:
+        raise Refused("Choose how the latest version is read.")
+    if p["scheme"] not in versions.SCHEMES:
+        raise Refused("Choose a version scheme.")
+    if p["component"] not in COMPONENTS:
+        raise Refused("Component is BIOS, BMC or nothing.")
+    if p["url"]:
+        u = urlsplit(p["url"])
+        if u.scheme not in ("http", "https") or not u.hostname:
+            raise Refused("The page must be an http or https address.")
+        if u.username or u.password:
+            raise Refused("The page address must not carry a user or password.")
+    elif p["reader"] != "none":
+        raise Refused("This reader needs the vendor page's address.")
+    if p["reader"] == "supermicro" and not p["component"]:
+        raise Refused("A Supermicro page needs the component: BIOS or BMC.")
+    if p["reader"] == "pattern":
+        if not p["pattern"]:
+            raise Refused("A pattern reader needs its pattern.")
+        try:
+            re.compile(p["pattern"])
+        except re.error as e:
+            raise Refused(f"The pattern is not a valid regular expression ({e.msg}).") from e
+    if p["query"]:
+        if not (_LABEL.fullmatch(p["device_label"]) and _LABEL.fullmatch(p["version_label"])):
+            raise Refused("A query needs the labels naming the device and the version.")
+
+
+def add(db: DB, p: dict) -> int:
+    check(p)
+    try:
+        with db.tx() as c:
+            cols, marks = ", ".join(FIELDS), ", ".join("?" * len(FIELDS))
+            cur = c.execute(
+                f"INSERT INTO products ({cols}) VALUES ({marks})",  # nosec B608: fixed names
+                [p[f].replace("\r\n", "\n") for f in FIELDS],
+            )
+            return int(cur.lastrowid or 0)
+    except sqlite3.IntegrityError as e:
+        raise Refused("A product with that name already exists.") from e
+
+
+def change(db: DB, product_id: int, rev: int, sent: dict) -> None:
+    """Write the fields that differ from what the form was drawn with, if ``rev`` still holds."""
+    with db.tx() as c:
+        c.execute("BEGIN IMMEDIATE")  # read, compare and write as one step
+        row = c.execute(
+            "SELECT * FROM products WHERE id = ? AND rev = ?", (product_id, rev)
+        ).fetchone()
+        if row is None:
+            raise Stale()
+        stored = {f: row[f] for f in FIELDS}
+        # A browser sends a textarea's line breaks as CRLF: the same text is not a change.
+        merged = stored | {f: sent[f].replace("\r\n", "\n") for f in FIELDS if f in sent}
+        changed = [f for f in FIELDS if merged[f] != stored[f]]
+        if not changed:
+            return
+        check(merged)
+        sets = ", ".join(f"{f} = ?" for f in changed)
+        # A new source or query is a new start: its old reading no longer describes it.
+        if {"reader", "url", "component", "pattern"} & set(changed):
+            sets += ", latest = NULL, latest_since = NULL, checked = NULL, error = NULL"
+            sets += ", alerted = NULL"
+        if {"query", "device_label", "version_label"} & set(changed):
+            c.execute("DELETE FROM devices WHERE product_id = ?", (product_id,))
+            sets += ", devices_read = NULL, devices_error = NULL"
+        try:
+            c.execute(
+                f"UPDATE products SET {sets}, rev = rev + 1 WHERE id = ? AND rev = ?",
+                [merged[f] for f in changed] + [product_id, rev],
+            )
+        except sqlite3.IntegrityError as e:
+            raise Refused("A product with that name already exists.") from e
+
+
+def remove(db: DB, product_id: int, rev: int) -> None:
+    with db.tx() as c:
+        gone = c.execute("DELETE FROM products WHERE id = ? AND rev = ?", (product_id, rev))
+        if gone.rowcount != 1:
+            raise Stale()

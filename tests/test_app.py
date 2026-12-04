@@ -1,0 +1,325 @@
+"""The behaviours Firmwatch keeps, with vendor pages, Prometheus and the sends stubbed.
+Every device and product here is invented."""
+
+# pylint: disable=redefined-outer-name  # pytest fixtures
+
+import os
+import ssl
+import urllib.error
+
+import pytest
+from fastapi.testclient import TestClient
+from fieldkit import runs
+from firmwatch import config
+from firmwatch import db as store
+from firmwatch import status, sweep
+from firmwatch.web import create_app
+
+BASE = "https://firmwatch.example.test"
+
+
+def product(**given):
+    p = {f: "" for f in store.FIELDS} | {"scheme": "dotted"}
+    return p | given
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    for name in list(os.environ):
+        if name.startswith("FIRMWATCH_") or name in ("APPRISE_URLS", "APP_VERSION"):
+            monkeypatch.delenv(name)
+    monkeypatch.setenv("FIRMWATCH_DATA", str(tmp_path))
+    monkeypatch.setenv("FIRMWATCH_PUBLIC_URL", BASE)
+    monkeypatch.setenv("FIRMWATCH_PROMETHEUS_URL", "http://prometheus.example.test:9090")
+    monkeypatch.setenv("APPRISE_URLS", "json://alerts.example.test")
+    s = config.load()
+    db = store.open_db(s.common.db_path)
+    state = {"latest": {}, "installed": {}, "push": "sent", "pushed": []}
+
+    def read(p):
+        v = state["latest"].get(p["name"])
+        if isinstance(v, Exception):
+            raise v
+        if v is None:
+            raise ValueError("no version on the page")
+        return v
+
+    def installed(_url, query, _dev, _ver):
+        v = state["installed"].get(query)
+        if v is None:
+            raise ValueError("the query found no device with both labels")
+        return v
+
+    def push(_urls, title, *_a, **_k):
+        if state["push"] == "sent":
+            state["pushed"].append(title)
+        return state["push"]
+
+    monkeypatch.setattr(sweep.sources, "read", read)
+    monkeypatch.setattr(sweep.installed, "read", installed)
+    monkeypatch.setattr(sweep.notify, "send", push)
+    return s, db, state
+
+
+def bmc(db):
+    return store.add(
+        db,
+        product(
+            name="Board X BMC",
+            reader="supermicro",
+            component="bmc",
+            url="https://vendor.example/bmc",
+            query="fw_info",
+            device_label="node",
+            version_label="bmc_version",
+        ),
+    )
+
+
+def test_first_read_is_a_baseline_then_one_alert_per_new_version(env):
+    s, db, state = env
+    bmc(db)
+    state["latest"]["Board X BMC"] = "01.08.05"
+    state["installed"]["fw_info"] = {"node-a": "01.08.03", "node-b": "01.08.05"}
+    sweep.run(db, s)
+    assert state["pushed"] == []  # behind on day one, but a baseline is never announced
+    [p] = status.products(db)
+    assert [d.state for d in p.devices] == ["behind", "current"]
+    state["latest"]["Board X BMC"] = "01.08.07"
+    sweep.run(db, s)
+    sweep.run(db, s)
+    assert state["pushed"] == ["New firmware: Board X BMC"]
+
+
+def test_a_failed_send_leaves_the_release_due(env):
+    s, db, state = env
+    bmc(db)
+    state["latest"]["Board X BMC"] = "1.0"
+    state["installed"]["fw_info"] = {"node-a": "1.0"}
+    sweep.run(db, s)
+    state["latest"]["Board X BMC"], state["installed"]["fw_info"] = "1.1", {"node-a": "1.0"}
+    state["push"] = "failed: ConnectionError"
+    run_id = sweep.run(db, s)
+    assert db.one("SELECT alerts FROM runs WHERE id = ?", run_id)["alerts"].startswith("failed")
+    state["push"] = "sent"
+    sweep.run(db, s)
+    assert state["pushed"] == ["New firmware: Board X BMC"]
+
+
+def test_a_release_every_device_already_runs_is_not_announced(env):
+    s, db, state = env
+    bmc(db)
+    state["latest"]["Board X BMC"] = "1.0"
+    state["installed"]["fw_info"] = {"node-a": "1.0"}
+    sweep.run(db, s)
+    state["latest"]["Board X BMC"], state["installed"]["fw_info"] = "1.1", {"node-a": "1.1"}
+    sweep.run(db, s)
+    assert state["pushed"] == []
+
+
+def test_a_failed_read_keeps_the_last_good_version_and_is_never_up_to_date(env):
+    s, db, state = env
+    bmc(db)
+    state["latest"]["Board X BMC"] = "1.0"
+    state["installed"]["fw_info"] = {"node-a": "1.0"}
+    sweep.run(db, s)
+    assert status.products(db)[0].state == "current"
+    db.run("UPDATE runs SET finished = '2026-01-01 00:00:00'")  # so a later finish would show
+    before = runs.last_success(db, sweep.DELIVERED)
+    state["latest"]["Board X BMC"] = urllib.error.HTTPError("u", 403, "Forbidden", {}, None)
+    run_id = sweep.run(db, s)
+    [p] = status.products(db)
+    assert p.row["latest"] == "1.0" and p.state == "failed"
+    assert "HTTP 403, the vendor refused the read" in sweep.coverage(db, run_id)[0]
+    # The only version source failed; installed versions alone do not make it a check.
+    assert runs.last_success(db, sweep.DELIVERED) == before
+    assert db.one("SELECT status FROM runs WHERE id = ?", run_id)["status"] == "partial"
+
+
+def test_a_failure_reason_names_the_cause_never_the_address():
+    tls = urllib.error.URLError(ssl.SSLCertVerificationError(1, "verify failed"))
+    assert sweep.reason(tls) == "could not connect: the site's certificate is not trusted here"
+    assert (
+        sweep.reason(urllib.error.URLError(TimeoutError("x"))) == "could not connect (TimeoutError)"
+    )
+    assert "example" not in sweep.reason(urllib.error.URLError("https://vendor.example/x"))
+
+
+def test_a_failed_installed_read_keeps_the_devices_last_read(env):
+    s, db, state = env
+    bmc(db)
+    state["latest"]["Board X BMC"] = "1.0"
+    state["installed"]["fw_info"] = {"node-a": "0.9"}
+    sweep.run(db, s)
+    del state["installed"]["fw_info"]
+    run_id = sweep.run(db, s)
+    [p] = status.products(db)
+    assert [(d.name, d.installed) for d in p.devices] == [("node-a", "0.9")]
+    assert p.row["devices_error"]
+    assert db.one("SELECT status FROM runs WHERE id = ?", run_id)["status"] == "partial"
+
+
+def test_unreadable_versions_are_unknown_and_not_read_products_never_alert(env):
+    s, db, state = env
+    store.add(db, product(name="Printer", reader="none", url="https://vendor.example/p"))
+    store.add(
+        db,
+        product(
+            name="Drive",
+            reader="pattern",
+            pattern=r"E\d+",
+            scheme="prefixed",
+            url="https://vendor.example/d",
+            installed="QX9",
+        ),
+    )
+    state["latest"]["Drive"] = "E2010650"
+    sweep.run(db, s)
+    states = {p.row["name"]: p.state for p in status.products(db)}
+    assert states == {"Drive": "unknown", "Printer": "not-read"}
+
+
+def test_a_check_does_not_start_while_another_holds_the_lock(env):
+    s, db, _ = env
+    with runs.only(db):
+        assert sweep.run(db, s) == 0
+    assert sweep.run(db, s) > 0
+
+
+def test_a_reading_never_lands_on_a_product_changed_during_the_check(env):
+    _, db, state = env
+    pid = bmc(db)
+    snapshot = db.one("SELECT * FROM products WHERE id = ?", pid)
+    store.change(db, pid, snapshot["rev"], {"url": "https://vendor.example/new"})
+    state["latest"]["Board X BMC"] = "9.9"
+    run_id = runs.start(db)
+    sweep._latest(db, run_id, snapshot)  # pylint: disable=protected-access
+    assert db.one("SELECT latest FROM products WHERE id = ?", pid)["latest"] is None
+
+
+def test_the_form_writes_only_what_changed_and_refuses_a_stale_page(env):
+    _, db, _ = env
+    pid = bmc(db)
+    rev = db.one("SELECT rev FROM products WHERE id = ?", pid)["rev"]
+    db.run("UPDATE products SET latest = '1.0', alerted = '1.0' WHERE id = ?", pid)
+    store.change(db, pid, rev, {"name": "Board X BMC", "installed": "", "query": "fw_info"})
+    row = db.one("SELECT * FROM products WHERE id = ?", pid)
+    assert row["rev"] == rev and row["latest"] == "1.0"  # nothing differed: nothing written
+    store.change(db, pid, rev, {"name": "Board Y BMC"})
+    row = db.one("SELECT * FROM products WHERE id = ?", pid)
+    assert row["name"] == "Board Y BMC" and row["latest"] == "1.0"  # a rename keeps readings
+    with pytest.raises(store.Stale):
+        store.change(db, pid, rev, {"name": "Board Z BMC"})  # drawn before the rename
+    assert db.one("SELECT name FROM products WHERE id = ?", pid)["name"] == "Board Y BMC"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"url": "https://user:hunter@vendor.example/x"},
+        {"url": "ftp://vendor.example/x"},
+        {"reader": "pattern", "pattern": "("},
+        {"component": ""},
+        {"query": "up", "device_label": "", "version_label": "v"},
+        {"scheme": "roman"},
+    ],
+)
+def test_invalid_products_are_refused_not_rewritten(env, bad):
+    _, db, _ = env
+    pid = bmc(db)
+    before = dict(db.one("SELECT * FROM products WHERE id = ?", pid))
+    with pytest.raises(store.Refused):
+        store.change(db, pid, before["rev"], bad)
+    assert dict(db.one("SELECT * FROM products WHERE id = ?", pid)) == before
+
+
+def test_pages_forms_health_and_metrics(env, monkeypatch):
+    s, db, state = env
+    pid = bmc(db)
+    state["latest"]["Board X BMC"] = "1.1"
+    state["installed"]["fw_info"] = {"node-a": "1.0"}
+    sweep.run(db, s)
+    monkeypatch.setattr(sweep, "run", lambda *a, **k: None)
+    client = TestClient(create_app(s, db), base_url=BASE)
+    for path in ("/", "/devices", "/products", "/runs"):
+        assert client.get(path).status_code == 200, path
+    assert "node-a" in client.get("/").text
+    assert "prometheus.example.test" not in client.get("/products").text
+    rev = db.one("SELECT rev FROM products WHERE id = ?", pid)["rev"]
+    ok = client.post(
+        f"/products/{pid}", data={"rev": rev, "installed": "x"}, follow_redirects=False
+    )
+    assert ok.status_code == 303
+    assert client.post(f"/products/{pid}", data={"rev": rev, "installed": "y"}).status_code == 409
+    assert client.post("/products", data={"name": "", "reader": "none"}).status_code == 400
+    body = client.get("/metrics").text
+    assert "firmwatch_products_behind 1" in body
+    assert "firmwatch_last_success_timestamp_seconds 0" not in body
+    assert client.get("/health").json()["ok"] is True
+
+
+def test_only_our_hosts_are_answered_and_a_cross_site_write_is_refused(env, monkeypatch):
+    s, db, _ = env
+    monkeypatch.setattr(sweep, "run", lambda *a, **k: None)
+    client = TestClient(create_app(s, db), base_url=BASE)
+    assert TestClient(create_app(s, db)).get("/").status_code == 400  # Host: testserver
+    assert client.post("/check", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+    assert client.post("/check", follow_redirects=False).status_code == 303
+
+
+def test_devices_from_a_failed_installed_read_are_never_up_to_date(env):
+    s, db, state = env
+    bmc(db)
+    state["latest"]["Board X BMC"] = "1.0"
+    state["installed"]["fw_info"] = {"node-a": "1.0"}
+    sweep.run(db, s)
+    assert status.products(db)[0].state == "current"
+    del state["installed"]["fw_info"]
+    sweep.run(db, s)
+    [p] = status.products(db)
+    assert [d.state for d in p.devices] == ["failed"] and p.state == "failed"
+
+
+def test_a_vendor_going_back_to_an_older_release_is_not_announced(env):
+    s, db, state = env
+    bmc(db)
+    state["installed"]["fw_info"] = {"node-a": "0.9"}
+    for latest in ("1.1", "1.0", "1.1", "1.2"):  # baseline, pulled, back, really new
+        state["latest"]["Board X BMC"] = latest
+        sweep.run(db, s)
+    assert state["pushed"] == ["New firmware: Board X BMC"]  # for 1.2 only
+
+
+def test_a_release_that_went_by_mail_is_not_sent_again_when_the_push_failed(env, monkeypatch):
+    _, db, state = env
+    for name, value in (("SMTP_HOST", "mail.example.test"), ("MAIL_FROM", "a@example.test")):
+        monkeypatch.setenv(f"FIRMWATCH_{name}", value)
+    monkeypatch.setenv("FIRMWATCH_MAIL_TO", "b@example.test")
+    s = config.load()
+    mailed = []
+    monkeypatch.setattr(sweep.mail, "send", lambda *a, **k: mailed.append(a[4]) or "sent")
+    bmc(db)
+    state["installed"]["fw_info"] = {"node-a": "0.9"}
+    state["latest"]["Board X BMC"] = "1.0"
+    sweep.run(db, s)
+    state["latest"]["Board X BMC"], state["push"] = "1.1", "failed: ConnectionError"
+    sweep.run(db, s)
+    sweep.run(db, s)
+    assert mailed == ["Firmwatch: 1 new firmware release"]
+
+
+def test_an_optional_group_that_did_not_match_is_skipped():
+    page = "<p>Release 7.2.2</p><p>Release notes</p>"
+    assert sweep.sources.pattern(page, r"Release(?: (\d[\d.]*))?", "dotted") == "7.2.2"
+
+
+def test_applying_a_form_with_the_same_query_keeps_its_devices(env):
+    s, db, state = env
+    pid = bmc(db)
+    db.run("UPDATE products SET query = ? WHERE id = ?", "a\nb", pid)
+    state["latest"]["Board X BMC"] = "1.0"
+    state["installed"]["a\nb"] = {"node-a": "1.0"}
+    sweep.run(db, s)
+    rev = db.one("SELECT rev FROM products WHERE id = ?", pid)["rev"]
+    store.change(db, pid, rev, {"query": "a\r\nb", "name": "Board Y BMC"})
+    assert [d.name for d in status.products(db)[0].devices] == ["node-a"]

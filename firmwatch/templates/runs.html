@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Runs{% endblock %}
+{% block main %}
+<h1>Runs</h1>
+<section class="panel">
+  <header><h2>Checks</h2><span class="muted">Next at <span class="num">{{ next_at.strftime("%H:%M on %d %b") }}</span></span></header>
+  {% if rows %}
+  <div class="scroll" tabindex="0" role="region" aria-label="Checks">
+    <table>
+      <thead><tr><th>Started</th><th>Status</th><th>Why</th><th class="r">Read</th><th>Alerts</th><th>What was read</th></tr></thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          <td class="num">{{ r["started"][:16] }}</td>
+          <td data-label="Status"><span class="badge {{ {'success': 'ok', 'partial': 'warn', 'running': ''}.get(r['status'], 'bad') }}">{{ r["status"] | capitalize }}</span></td>
+          <td data-label="Why">{{ {"schedule": "Scheduled", "manual": "Check now", "start": "Missed while stopped", "cli": "Command line"}.get(r["trigger"], r["trigger"]) }}{% if r["error"] %}: {{ r["error"] }}{% endif %}</td>
+          <td class="r num" data-label="Read">{{ r["listings"] }}</td>
+          <td data-label="Alerts">{{ r["alerts"] or "None" }}</td>
+          <td data-label="What was read">{% for line in cover[r["id"]] %}{{ line }}{% if not loop.last %}<br />{% endif %}{% endfor %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="state"><h3>No check has run yet</h3><p class="muted">Use Check now, or wait for the next scheduled check.</p></div>
+  {% endif %}
+</section>
+{% endblock %}

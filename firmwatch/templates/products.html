@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Products{% endblock %}
+{% macro fields(p, readers, schemes) %}
+<label class="field">Name<input class="input" name="name" value="{{ p['name'] }}" required maxlength="120" /></label>
+<label class="field"
+  >How the latest version is read<select class="input" name="reader">
+    {% for key, label in readers.items() %}<option value="{{ key }}" {% if p['reader'] == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select></label
+>
+<label class="field"
+  >Vendor page<input class="input" name="url" type="url" value="{{ p['url'] }}" /><span class="help"
+    >The page or feed the version is read from, and the link in alerts.</span
+  ></label
+>
+<label class="field"
+  >Component<select class="input" name="component">
+    {% for key, label in [("", "None"), ("bios", "BIOS"), ("bmc", "BMC")] %}<option value="{{ key }}" {% if p['component'] == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select><span class="help">Supermicro pages only.</span></label
+>
+<label class="field"
+  >Pattern<input class="input" name="pattern" value="{{ p['pattern'] }}" /><span class="help"
+    >For a page searched with a pattern: a regular expression matching the version, such as VDV1\d{4}.</span
+  ></label
+>
+<label class="field"
+  >Version scheme<select class="input" name="scheme">
+    {% for key in schemes %}<option value="{{ key }}" {% if p['scheme'] == key %}selected{% endif %}>{{ {"dotted": "Dotted numbers (7.25.2)", "lettered": "Dotted with a letter (2.8a)", "prefixed": "Letters then a number (E2010650)", "hotfix": "Dotted with a hotfix (26.7.6_3)"}[key] }}</option>{% endfor %}
+  </select></label
+>
+<label class="field"
+  >Installed versions query<textarea class="input" name="query" rows="2">{{ p['query'] }}</textarea><span class="help"
+    >A Prometheus query returning one series per device. Leave empty to type the version below.</span
+  ></label
+>
+<label class="field">Label naming the device<input class="input" name="device_label" value="{{ p['device_label'] }}" /></label>
+<label class="field">Label holding the version<input class="input" name="version_label" value="{{ p['version_label'] }}" /></label>
+<label class="field"
+  >Installed version<input class="input" name="installed" value="{{ p['installed'] }}" /><span class="help"
+    >Used when there is no query.</span
+  ></label
+>
+{% endmacro %}
+{% block main %}
+<h1>Products</h1>
+{% for p in rows %}
+<section class="panel" id="p{{ p['id'] }}">
+  <header><h2>{{ p["name"] }}</h2></header>
+  <form class="pad" method="post" action="/products/{{ p['id'] }}">
+    <input type="hidden" name="rev" value="{{ p['rev'] }}" />
+    {{ fields(p, readers, schemes) }}
+    <div class="row"><button class="btn" type="submit">Apply</button></div>
+  </form>
+  <form class="pad" method="post" action="/products/{{ p['id'] }}/remove">
+    <input type="hidden" name="rev" value="{{ p['rev'] }}" />
+    <div class="row"><button class="btn" type="submit">Remove {{ p["name"] }}</button></div>
+  </form>
+</section>
+{% endfor %}
+<section class="panel" id="add">
+  <header><h2>Add a product</h2></header>
+  <form class="pad" method="post" action="/products">
+    {{ fields({"name": "", "reader": "none", "url": "", "component": "", "pattern": "", "scheme": "dotted", "query": "", "device_label": "", "version_label": "", "installed": ""}, readers, schemes) }}
+    <div class="row"><button class="btn" type="submit">Add product</button></div>
+  </form>
+</section>
+{% endblock %}

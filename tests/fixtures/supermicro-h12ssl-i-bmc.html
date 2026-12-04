@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1" />
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+    <title>Firmware Resources | Support</title>
+    <meta name="keywords" content="Support, Firmware Resources | Support, Download, List, Motherboard, Supermicro" />
+    <meta name="description" content="Firmware Resources | Support Download Supermicro resource." />
+    <link rel="alternate" type="application/atom+xml" title="News" href="/en/support/resources/downloadcenter/firmware/MBD-H12SSL-i/BMC/feed">
+    <link rel="stylesheet" href="/en/support/resources/downloadcenter/css/smc.css" />
+    <link rel="stylesheet" href="/en/support/resources/downloadcenter/css/site.css" />
+    <script src="/en/support/resources/downloadcenter/js/jquery-3.6.0.min.js" type="text/javascript"></script>
+    <script src="/en/support/resources/downloadcenter/js/jquery-ui.min.js"></script>
+    <script src="/en/support/resources/downloadcenter/js/jquery.cookie.js"></script>
+    <script src="/en/support/resources/downloadcenter/js/ga.js"></script>
+    <script src="/en/support/resources/downloadcenter/js/bootstrap.min.js" type="text/javascript"></script>
+    <script type="text/javascript">
+        var baseURL = '';
+
+                var currentUserId = null;
+        
+                var currentUserName = null;
+        
+                var currentUserEmail = null;
+        
+        var currentGuestUserEmail = null;
+    </script>
+    <script src="/en/support/resources/downloadcenter/js/storage.js" type="text/javascript"></script>
+    <script src="/en/support/resources/downloadcenter/js/login.js" type="text/javascript"></script>
+
+    
+    <script>
+        $(document).ready(function() {
+
+            $("#Firmware_Survey_Form, #Firmware_Hubspot_Form").submit(function(e) {
+                return false;
+            });
+
+            updateSubscribedFirmware();
+        });
+
+        function updateSubscribedFirmware() {
+            updateLoginSession();
+            if (currentUserEmail) {
+                $.ajax({
+                    url: '/api/support/resources/downloadcenter/fwdownload/subscription',
+                    type: 'GET',
+                    dataType: "json",
+                    data: {
+                        'email': currentUserEmail,
+                        'productId': '87230'
+                    },
+                    success: function(response) {
+                        if (response.success) {
+                            for (var i = 0; i < response.data.length; i++) {
+                                if (response.data[i].is_active == 1) {
+                                    $('input[type="checkbox"][id^="fwNotification_"]').each(function(index) {
+                                        if ($(this).data("type") == 'Bundle' && (response.data[i].software_type == 'BIOS' || response.data[i].software_type == 'BMC' || response.data[i].software_type == 'Bundle')) {
+                                            $(this).prop('checked', true);
+                                        }
+                                        if ($(this).data("type") == 'BIOS' && (response.data[i].software_type == 'BIOS' || response.data[i].software_type == 'Bundle')) {
+                                            $(this).prop('checked', true);
+                                        }
+                                        if ($(this).data("type") == 'BMC' && (response.data[i].software_type == 'BMC' || response.data[i].software_type == 'Bundle')) {
+                                            $(this).prop('checked', true);
+                                        }
+                                        if ($(this).data("type") == 'SYSTEMFIRMWARE' && (response.data[i].software_type == 'SYSTEMFIRMWARE')) {
+                                            $(this).prop('checked', true);
+                                        }
+                                    });
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+        }
+
+        var currentSoftwareItemType;
+        var currentSoftwareItemId;
+
+        function downloadFirmware(softwareItemType, softwareItemID) {
+
+                        updateLoginSession();
+            
+            if (softwareItemType && softwareItemID) {
+
+                currentSoftwareItemType = softwareItemType;
+                currentSoftwareItemId = softwareItemID;
+
+                if (currentUserEmail === null) {
+                    popupLoginDialog();
+                } else {
+                    closeOffCanvas();
+                    downloadFirmwareFile(softwareItemType, softwareItemID);
+                }
+            }
+        }
+
+        function downloadFirmwareFile(softwareItemType, softwareItemID) {
+            var anchor = document.createElement('a');
+
+            if (softwareItemType == 'firmware') {
+                createFirmwareDownload(softwareItemID);
+                anchor.href = baseURL + "/support/resources/getfile.php?SoftwareItemID=" + softwareItemID;
+            } else {
+                anchor.href = baseURL + "/support/resources/getfile.php?SoftwareItemID=" + softwareItemID + "&type=" + softwareItemType;
+            }
+
+            anchor.target = "_blank";
+            anchor.click();
+        }
+
+        function createFirmwareDownload(softwareFileId) {
+            if (currentUserEmail) {
+                $.ajax({
+                    url: '/api/support/resources/downloadcenter/fwdownload/record',
+                    type: 'POST',
+                    dataType: "json",
+                    data: {
+                        'email': currentUserEmail,
+                        'productId': '87230',
+                        'softwareFileId': softwareFileId
+                    },
+                    async: true,
+                    success: function(result) {}
+                });
+            }
+        }
+
+        function subscribeToFirmware(fwFileId, fwType, isActive) {
+
+                        updateLoginSession();
+                       
+            if (currentUserEmail && (isActive === 0 || isActive === 1)) {      
+                $('#fwNotification_' + fwFileId).attr("disabled", true);
+                $.ajax({
+                    url: '/api/support/resources/downloadcenter/fwdownload/subscription',
+                    type: 'POST',
+                    dataType: "json",
+                    data: {
+                        'email': currentUserEmail,
+                        'productId': '87230',
+                        'softwareFileId': fwFileId,
+                        'softwareType': fwType,
+                        'isActive': isActive
+                    },
+                    async: true,
+                    success: function(response) {
+                        $('#fwNotification_' + fwFileId).attr("disabled", false);
+                        $("#subscription-confirm").dialog({
+                            modal: true,
+                            minWidth: 460,
+                            buttons: [{
+                                text: 'Confirm',
+                                open: function()  {
+                                    $(this).addClass('sm-btn')
+                                    if(isActive === 0){
+                                        $('#subscription-confirm-text').text("Successfully unsubscribed notification for MBD-H12SSL-i")
+                                    } else {
+                                        $('#subscription-confirm-text').text("You will get a notification when there is a BMC software update for MBD-H12SSL-i")
+                                    }
+                                },
+                                click: function () {
+                                    $(this).dialog("close")
+                                },
+                            }]
+                        })    
+                        $(".ui-dialog-titlebar").hide();
+                    }
+                });
+            } else {
+                setStorage('supermicro_fw_file_id', fwFileId);
+                setStorage('supermicro_fw_file_type', fwType);
+                setStorage('supermicro_fw_file_isactive', isActive);
+                signin();
+            }
+        }
+
+        function submitSurveyForm() {
+
+            var validationResult = validateSurveyForm();
+
+            if (validationResult && currentSoftwareItemId) {
+
+                var email = $('#email').val();
+                var firstName = $('#firstname').val();
+                var lastName = $('#lastname').val();
+                var company = $('#company').val();
+                var acknowledgeCheck = $('#acknowledgecheck').is(":checked") ? 1 : 0;
+                var agreeCheck = $('#receive_communication').is(":checked") ? 1 : 0;
+
+                closeOffCanvas();
+                if (email && firstName && lastName && company) {
+                    submitHubspotForm(email, firstName, lastName, company, agreeCheck);
+                }
+
+                downloadFirmwareFile(currentSoftwareItemType, currentSoftwareItemId);
+            }
+            return true;
+        }
+
+        function closeSurveyForm() {
+            closeOffCanvas();
+        }
+
+        function submitHubspotForm(email, firstName, lastName, company, agreeCheck) {
+            $("#Firmware_Hubspot_Form input[name=email]").val(email);
+            $("#Firmware_Hubspot_Form input[name=firstname]").val(firstName);
+            $("#Firmware_Hubspot_Form input[name=lastname]").val(lastName);
+            $("#Firmware_Hubspot_Form input[name=company]").val(company);
+            $("#Firmware_Hubspot_Form input[name=receivecommunication]").val(agreeCheck ? "Yes" : "No");
+            $("#Firmware_Hubspot_Form button[type=submit]").click();
+        }
+
+        function validateSurveyForm() {
+
+            var email = $('#email').val();
+            var firstName = $('#firstname').val();
+            var lastName = $('#lastname').val();
+            var company = $('#company').val();
+            var acknowledgeCheck = $('#acknowledgecheck').is(":checked") ? 1 : 0;
+            var captcha = $('#captcha').val();
+            var errorMessages = [];
+            var validationResult = true;
+
+            if (email == "") {
+                errorMessages.push("Email must be filled out");
+                $('#email').focus();
+                validationResult = false;
+            }
+
+            if (firstName == "") {
+                errorMessages.push("First name must be filled out");
+                $('#firstname').focus();
+                validationResult = false;
+            }
+
+            if (lastName == "") {
+                errorMessages.push("Last name must be filled out");
+                $('#lastname').focus();
+                validationResult = false;
+            }
+
+            if (company == "") {
+                errorMessages.push("Company must be filled out");
+                $('#company').focus();
+                validationResult = false;
+            }
+
+            
+            if (errorMessages[0]) {
+                alert(errorMessages[0]);
+                return validationResult;
+            }
+
+            validationResult = false;
+
+                        validationResult = true;
+            
+            return validationResult;
+
+        }
+
+        function openOffCanvas() {
+            document.getElementsByTagName('body')[0].classList.add("js-smc-off-canvas-dialog-open");
+        }
+
+        function closeOffCanvas() {
+            document.getElementsByTagName('body')[0].classList.remove("js-smc-off-canvas-dialog-open");
+        }
+
+        $(document).ready(function() {
+            const el = document.getElementById("smc-dialog-off-canvas-close");
+            el.addEventListener("click", closeOffCanvas, false);
+        });
+    </script>
+    <style>
+        @media (min-width: 768px) {
+            .min-width-70 {
+                min-width: 75% !important;
+            }
+        }
+
+        .justify-right {
+            justify-content: right;
+        }
+
+        #smc-verify-description table {
+            border: 1px solid black;
+            border-collapse: collapse;
+        }
+
+        #smc-verify-description th {
+            border: 1px solid black;
+            border-collapse: collapse;
+            padding-left: 5px;
+        }
+
+        #smc-verify-description td {
+            border: 1px solid black;
+            border-collapse: collapse;
+            padding-left: 5px;
+        }
+    </style>
+
+</head>
+
+<body id="smc-software-download" class="enterprise">
+    <link rel="preconnect" href="https://dev.visualwebsiteoptimizer.com" /><link rel="dns-prefetch" href="https://dev.visualwebsiteoptimizer.com" /><script type='text/javascript' id='vwoCode'>
+window._vwo_code || (function() {
+var account_id = 623268,
+version = 2.1,
+settings_tolerance = 2000,
+hide_element = 'body',
+hide_element_style =
+'opacity:0 !important;filter:alpha(opacity=0) !important;background:none !important;transition:none !important;',
+f = false,
+w = window,
+d = document,
+v = d.querySelector('#vwoCode'),
+cK = '_vwo_' + account_id + '_settings',
+cc = {};
+try {
+var c = JSON.parse(localStorage.getItem('_vwo_' + account_id + '_config'));
+cc = c && typeof c === 'object' ? c : {}
+} catch (e) {}
+var stT = cc.stT === 'session' ? w.sessionStorage : w.localStorage;
+code = {
+use_existing_jquery: function() {
+return typeof use_existing_jquery !== 'undefined' ? use_existing_jquery : undefined
+},
+library_tolerance: function() {
+return typeof library_tolerance !== 'undefined' ? library_tolerance : undefined
+},
+settings_tolerance: function() {
+return cc.sT || settings_tolerance
+},
+hide_element_style: function() {
+return '{' + (cc.hES || hide_element_style) + '}'
+},
+hide_element: function() {
+if (performance.getEntriesByName('first-contentful-paint')[0]) {
+return ''
+}
+return typeof cc.hE === 'string' ? cc.hE : hide_element
+},
+getVersion: function() {
+return version
+},
+finish: function(e) {
+if (!f) {
+f = true;
+var t = d.getElementById('_vis_opt_path_hides');
+if (t) t.parentNode.removeChild(t);
+if (e)(new Image).src = 'https://dev.visualwebsiteoptimizer.com/ee.gif?a=' +
+account_id + e
+}
+},
+finished: function() {
+return f
+},
+addScript: function(e) {
+var t = d.createElement('script');
+t.type = 'text/javascript';
+if (e.src) {
+t.src = e.src
+} else {
+t.text = e.text
+}
+d.getElementsByTagName('head')[0].appendChild(t)
+},
+load: function(e, t) {
+var i = this.getSettings(),
+n = d.createElement('script'),
+r = this;
+t = t || {};
+if (i) {
+n.textContent = i;
+d.getElementsByTagName('head')[0].appendChild(n);
+if (!w.VWO || VWO.caE) {
+stT.removeItem(cK);
+r.load(e)
+}
+} else {
+var o = new XMLHttpRequest;
+o.open('GET', e, true);
+o.withCredentials = !t.dSC;
+o.responseType = t.responseType || 'text';
+o.onload = function() {
+if (t.onloadCb) {
+return t.onloadCb(o, e)
+}
+if (o.status === 200 || o.status === 304) {
+_vwo_code.addScript({
+text: o.responseText
+})
+} else {
+_vwo_code.finish('&e=loading_failure:' + e)
+}
+};
+o.onerror = function() {
+if (t.onerrorCb) {
+return t.onerrorCb(e)
+}
+_vwo_code.finish('&e=loading_failure:' + e)
+};
+o.send()
+}
+},
+getSettings: function() {
+try {
+var e = stT.getItem(cK);
+if (!e) {
+return
+}
+e = JSON.parse(e);
+if (Date.now() > e.e) {
+stT.removeItem(cK);
+return
+}
+return e.s
+} catch (e) {
+return
+}
+},
+init: function() {
+if (d.URL.indexOf('__vwo_disable__') > -1) return;
+var e = this.settings_tolerance();
+w._vwo_settings_timer = setTimeout(function() {
+_vwo_code.finish();
+stT.removeItem(cK)
+}, e);
+var t;
+if (this.hide_element() !== 'body') {
+t = d.createElement('style');
+var i = this.hide_element(),
+n = i ? i + this.hide_element_style() : '',
+r = d.getElementsByTagName('head')[0];
+t.setAttribute('id', '_vis_opt_path_hides');
+v && t.setAttribute('nonce', v.nonce);
+t.setAttribute('type', 'text/css');
+if (t.styleSheet) t.styleSheet.cssText = n;
+else t.appendChild(d.createTextNode(n));
+r.appendChild(t)
+} else {
+t = d.getElementsByTagName('head')[0];
+var n = d.createElement('div');
+n.style.cssText =
+'z-index: 2147483647 !important;position: fixed !important;left: 0 !important;top: 0 !important;width: 100% !important;height: 100% !important;background: white !important;';
+n.setAttribute('id', '_vis_opt_path_hides');
+n.classList.add('_vis_hide_layer');
+t.parentNode.insertBefore(n, t.nextSibling)
+}
+var o = window._vis_opt_url || d.URL,
+s = 'https://dev.visualwebsiteoptimizer.com/j.php?a=' + account_id + '&u=' +
+encodeURIComponent(o) + '&vn=' + version;
+if (w.location.search.indexOf('_vwo_xhr') !== -1) {
+this.addScript({
+src: s
+})
+} else {
+this.load(s + '&x=true')
+}
+}
+};
+w._vwo_code = code;
+code.init();
+})();
+</script><script type="module" src="/sites/default/files/static/keycloak-init.js"></script><link rel="stylesheet" href="/sites/default/files/static/share/enterprise_1.css?v=20230201" media="all" /><link rel="stylesheet" href="/sites/default/files/static/share/enterprise_2.css?v=20230201" media="all" /><link rel="stylesheet" href="/sites/default/files/static/share/enterprise_3.css?v=20230201" media="all" /><link rel="stylesheet" href="/sites/default/files/static/support.css?v=20230201" media="all" /><script>
+((lang) => {
+switch (lang) {
+case "zh-hant":
+case "zh-tw":
+lang = "zh_tw";
+break;
+case "zh-hans":
+case "zh-cn":
+lang = "zh_cn";
+break;
+case "ja":
+case "ja-jp":
+lang = "jp";
+break;
+case "de":
+case "de-de":
+case "es":
+case "es-es":
+case "fr":
+case "fr-fr":
+break;
+default:
+lang = "en";
+}
+window.addsearchConfigurationShared = {
+"lang": lang,
+};
+})(document.documentElement.lang);
+</script><div class="dialog-off-canvas-main-canvas" data-off-canvas-main-canvas> <header id="header" class="header-v3 enterprise"><div id="smc-global-menu"><div id="menubar"><div class="header-main gv-sticky-menu "><div class="bb-container"><div class="header-main-inner p-relative"><div class="row"><div class="col-md-2 col-xs-6 branding"><div><div id="block-gavias-emon-sitebranding" class="margin-top-10 clearfix site-branding block block-system block-system-branding-block no-title"> <a href="/en/" title="Home" rel="home" class="site-branding-logo padding-top-20"> <img src="/sites/default/files/Super_Micro_Computer_Logo.svg" alt="Home" width="128px" /> </a></div></div></div><div class="col-md-10 col-xs-6 p-static"><div class="main-menu"><div class="navigation area-main-menu"><div class="area-inner"><div> <nav role="navigation" aria-labelledby="block-mainnavigationenterprise-menu" id="block-mainnavigationenterprise" class="block block-menu navigation menu--enterprise-main"><h2 class="visually-hidden" id="block-mainnavigationenterprise-menu">Main Navigation (Enterprise)</h2><div class="content"><div class="gva-navigation smc-global-navigation"><ul class="clearfix gva_menu gva_menu_main" ><li language="en" class="menu-item menu-item--expanded en gva-mega-menu mega-menu-block megamenu-no-padding"> <a href="/en/solutions/ai-servers"> <span class="menu-item-title">Artificial Intelligence</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="sub-menu menu-block-render show-on-desktop"><div id="block-megamenuai" class="block block-block-content block-block-content4cb0f987-7ab7-4b82-89ee-e31e8ce7c54c no-title"><div class="content block-content"><div class="field field--name-body field--type-text-with-summary field--label-hidden field__item"><script type="text/css">
+#smc-global-menu .sub-menu.menu-block-render.show-on-desktop:has(.quicktabs-tabpage.ai) {
+margin-left: auto;
+margin-right: 0;
+max-width: 880px;
+}
+#smc-global-menu .quicktabs-tabpage.ai [class|="col"] {
+display: grid;
+grid-template-columns: repeat(2, 1fr);
+a.menu-category {
+grid-column: 1 / -1;
+}
+}
+.quicktabs-tabpage.enterprise-style.ai,
+#smc-global-menu .smc-global-navigation .quicktabs-tabpage.enterprise-style.ai .menu-category > div {
+margin-bottom: 0;
+}
+.menu-item-group,
+#smc-global-menu .smc-global-navigation .quicktabs-tabpage.enterprise-style .col > .menu-item-group {
+padding-left: 0;
+padding-right: 0;
+}
+</script><script>
+(currentScript => {
+const styleScript = currentScript.previousElementSibling;
+document.head.appendChild(document.createElement("style")).append(styleScript.textContent);
+styleScript.remove();
+currentScript.remove();
+})(document.currentScript);
+</script><div class="quicktabs-main"><div class="quicktabs-tabpage enterprise-style ai js-menu-category"><div class="row no-gutters" style="width: 100% !important;"><div class="col-xs-12 col"><a class="menu-category" href="/en/solutions/ai-servers"><h3 class="nowrap">AI Infrastructure<i class="fa fa-angle-right"></i></h3><div class="solution-cat-desc">Supermicro delivers the broadest selection of AI systems and solutions</div></a><div class="menu-item-group"><div class="menu-item menu-sub"><a href="/en/solutions/dcbbs"><h4>Data Center Building Block Solutions® <span class="nowrap">(DCBBS)<i class="fa fa-angle-right"></i></span></h4></a><ul><li><a href="/en/solutions/ai-supercluster"><span class="nowrap">AI SuperCluster<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/featured/xai-colossus">Featured: <span class="nowrap">xAI Colossus<i class="fa fa-angle-right"></i></span></a></li></ul></div><div class="menu-item"><a href="/en/accelerators/nvidia/ai-factory"><h4><span class="nowrap">AI Factory<i class="fa fa-angle-right"></i></span></h4></a></div><div class="menu-item"><a href="/en/solutions/enterprise-ai"><h4><span class="nowrap">Enterprise AI<i class="fa fa-angle-right"></i></span></h4></a></div><div class="menu-item"><a href="/en/solutions/edge-ai"><h4><span class="nowrap">Edge AI<i class="fa fa-angle-right"></i></span></h4></a></div><div class="menu-item menu-sub"><a href="/en/solutions/ai-storage"><h4><span class="nowrap">AI Storage<i class="fa fa-angle-right"></i></span></h4></a><ul><li><a href="/en/solutions/ai-storage/nvidia-ai-data-platform">AI Data <span class="nowrap">Platform<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/solutions/ai-storage/data-lakes">Data <span class="nowrap">Lakes<i class="fa fa-angle-right"></i></span></a></li></ul></div><div class="menu-item menu-sub"><h4><span class="nowrap">Industry AI Solutions<i class="fa fa-angle-right"></i></span></h4><ul><li><a href="/en/solutions/retail">AI for <span class="nowrap">Retail<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/solutions/ai/telco">AI for <span class="nowrap">Telco<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/solutions/ai/finance">AI for Financial <span class="nowrap">Services<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/solutions/ai/federal">Federal AI <span class="nowrap">Infrastructure<i class="fa fa-angle-right"></i></span></a></li></ul></div></div><div class="menu-item-group"><div class="menu-item menu-sub"><a href="/en/accelerators/nvidia"><h4>NVIDIA <span class="nowrap">Solutions<i class="fa fa-angle-right"></i></span></h4></a><ul><li><a href="/en/accelerators/nvidia/vera-rubin">NVIDIA Vera Rubin <span class="nowrap">Solutions<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/accelerators/nvidia/blackwell">NVIDIA Blackwell Architecture <span class="nowrap">Solutions<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/accelerators/nvidia/supermicro-rtx-pro-bse">NVIDIA RTX PRO™ Blackwell <span class="nowrap">Solutions<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/accelerators/nvidia/super-ai-station">Supermicro Super <span class="nowrap">AI Station<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/accelerators/nvidia/launchpad">NVIDIA <span class="nowrap">LaunchPad<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/accelerators/nvidia/hopper-ada-lovelace">NVIDIA Hopper &amp; Ada Lovelace <span class="nowrap">Solutions<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/products/nvidia-jetson">NVIDIA Jetson <span class="nowrap">Solutions<i class="fa fa-angle-right"></i></span></a></li></ul></div><div class="menu-item menu-sub"><a href="/en/accelerators/amd"><h4>AMD <span class="nowrap">Solutions<i class="fa fa-angle-right"></i></span></h4></a><ul><li><a href="/en/accelerators/amd/radeon-validated-systems">Radeon™ Validated <span class="nowrap">Systems<i class="fa fa-angle-right"></i></span></a></li></ul></div><div class="menu-item menu-sub"><a href="/en/accelerators/intel"><h4>Intel <span class="nowrap">Solutions<i class="fa fa-angle-right"></i></span></h4></a><ul><li><a href="/en/products/intel-edge-ai">Intel <span class="nowrap">Edge AI<i class="fa fa-angle-right"></i></span></a></li></ul></div><div class="menu-item"><a href="/en/solutions/arm-agi"><h4>Arm AGI <span class="nowrap">Solutions<i class="fa fa-angle-right"></i></span></h4></a></div></div></div></div></div></div></div></div></div></ul><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/solutions/ai-servers"> <span >AI Infrastructure Solutions</span> </a></li><li class="menu-item menu-item--collapsed"> <a href="/en/solutions/dcbbs"> <span >Data Center Building Block Solutions® (DCBBS)</span> </a></li><li class="menu-item"> <a href="/en/accelerators/nvidia/ai-factory"> <span >AI Factory</span> </a></li><li class="menu-item"> <a href="/en/solutions/enterprise-ai"> <span >Enterprise AI</span> </a></li><li class="menu-item"> <a href="/en/solutions/edge-ai"> <span >Edge AI</span> </a></li><li class="menu-item"> <a href="/en/solutions/ai-storage"> <span >AI Storage</span> </a></li><li class="menu-item menu-item--expanded"> <a href="?mlg=0"> <span class="menu-item-title">Industry AI Solutions</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/solutions/retail"> <span >AI for Retail</span> </a></li><li class="menu-item"> <a href="/en/solutions/ai/telco"> <span >AI for Telco</span> </a></li><li class="menu-item"> <a href="/en/solutions/ai/finance"> <span >AI for Financial Services</span> </a></li><li class="menu-item"> <a href="/en/solutions/ai/federal"> <span >Federal AI Infrastructure</span> </a></li></ul></li><li class="menu-item"> <a href="/en/solutions/ai-storage/nvidia-ai-data-platform"> <span >AI Data Platform</span> </a></li><li class="menu-item"> <a href="/en/solutions/ai-storage/data-lakes"> <span >Data Lakes</span> </a></li><li class="menu-item menu-item--expanded"> <a href="?mlg=0"> <span class="menu-item-title">NVIDIA Solutions</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/accelerators/nvidia"> <span >NVIDIA Solutions (Home)</span> </a></li><li class="menu-item"> <a href="/en/accelerators/nvidia/vera-rubin"> <span >NVIDIA Vera Rubin Solutions</span> </a></li><li class="menu-item"> <a href="/accelerators/nvidia/blackwell?mlg=0"> <span >NVIDIA Blackwell Architecture Solutions</span> </a></li><li class="menu-item"> <a href="/en/accelerators/nvidia/supermicro-rtx-pro-bse"> <span >NVIDIA RTX PRO™ Blackwell Solutions</span> </a></li><li class="menu-item"> <a href="/en/accelerators/nvidia/super-ai-station"> <span >Supermicro Super AI Station</span> </a></li><li class="menu-item"> <a href="/en/accelerators/nvidia/launchpad"> <span >NVIDIA LaunchPad</span> </a></li><li class="menu-item"> <a href="/en/accelerators/nvidia/hopper-ada-lovelace"> <span >NVIDIA Hopper &amp; Ada Lovelace Solutions</span> </a></li><li class="menu-item"> <a href="/en/products/nvidia-jetson"> <span >NVIDIA Jetson Solutions</span> </a></li></ul></li><li class="menu-item menu-item--expanded"> <a href="/en/accelerators/amd"> <span class="menu-item-title">AMD Solutions</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/accelerators/amd"> <span >AMD Solutions (Home)</span> </a></li><li class="menu-item"> <a href="/en/accelerators/amd/radeon-validated-systems"> <span >Radeon™ Validated Systems</span> </a></li></ul></li><li class="menu-item menu-item--expanded"> <a href="/en/accelerators/intel"> <span class="menu-item-title">Intel Solutions</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/accelerators/intel"> <span >Intel Solutions (Home)</span> </a></li><li class="menu-item"> <a href="/en/products/intel-edge-ai"> <span >Intel Edge AI</span> </a></li></ul></li><li class="menu-item"> <a href="/en/solutions/arm-agi"> <span >Arm AGI Solutions</span> </a></li></ul></li><li language="en" class="menu-item menu-item--expanded en gva-mega-menu mega-menu-block megamenu-no-padding"> <a href="?mlg=0"> <span class="menu-item-title">Products</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="sub-menu menu-block-render show-on-desktop"><div id="block-quicktabsproductsmenuenterprise" class="block block-quicktabs block-quicktabs-blockproducts-menu-enterprise no-title"><div class="content block-content"><div class="quicktabs-wrapper" id="quicktabs-products_menu_enterprise"><ul class="quicktabs-tabs" role="tablist"><li role="tab" aria-controls="quicktabs-tabpage-products_menu_enterprise-0" aria-selected="true" id="quicktabs-tab-products_menu_enterprise-0" tabIndex="-1" class="active servers--storage" tabindex="0"><a href="/en/quicktabs/nojs/products_menu_enterprise/0" class="quicktabs-loaded" data-quicktabs-tab-index="0">Servers &amp; Storage<i class="fa fa-angle-right"></i></a></li><li role="tab" aria-controls="quicktabs-tabpage-products_menu_enterprise-1" aria-selected="false" id="quicktabs-tab-products_menu_enterprise-1" tabIndex="-1" class="building-blocks"><a href="/en/quicktabs/nojs/products_menu_enterprise/1" class="quicktabs-loaded" data-quicktabs-tab-index="1">Building Blocks<i class="fa fa-angle-right"></i></a></li><li role="tab" aria-controls="quicktabs-tabpage-products_menu_enterprise-2" aria-selected="false" id="quicktabs-tab-products_menu_enterprise-2" tabIndex="-1" class="edge-embedded--telecom"><a href="/en/quicktabs/nojs/products_menu_enterprise/2" class="quicktabs-loaded" data-quicktabs-tab-index="2">Edge, Embedded &amp; Telecom<i class="fa fa-angle-right"></i></a></li><li role="tab" aria-controls="quicktabs-tabpage-products_menu_enterprise-3" aria-selected="false" id="quicktabs-tab-products_menu_enterprise-3" tabIndex="-1" class="networking"><a href="/en/quicktabs/nojs/products_menu_enterprise/3" class="quicktabs-loaded" data-quicktabs-tab-index="3">Networking<i class="fa fa-angle-right"></i></a></li><li role="tab" aria-controls="quicktabs-tabpage-products_menu_enterprise-4" aria-selected="false" id="quicktabs-tab-products_menu_enterprise-4" tabIndex="-1" class="client"><a href="/en/quicktabs/nojs/products_menu_enterprise/4" class="quicktabs-loaded" data-quicktabs-tab-index="4">Client<i class="fa fa-angle-right"></i></a></li></ul><div class="quicktabs-main" id="quicktabs-container-products_menu_enterprise"><div id="quicktabs-tabpage-products_menu_enterprise-0" class="quicktabs-tabpage enterprise-style servers product js-menu-category" role="tabpanel" aria-labelledby="quicktabs-tab-products_menu_enterprise-0" tabindex="0"><div class="quicktabs-block-title"></div><div><div class="field field--name-body field--type-text-with-summary field--label-hidden field__item"><div class="row no-gutters"><div class="col-xs-3 col"> <a class="menu-category" href="/en/products/rackmount"><h3><span class="nowrap">Rackmount Servers<i class="fa fa-angle-right"></i></span></h3><div>Superior Performance, Efficiency and Time-to-Market for Rapid Adoption</div> </a><div class="menu-item"> <a href="/en/products/dual-processor"><h4><span class="nowrap">Dual Processor<i class="fa fa-angle-right"></i></span></h4><ul><li>The industry's broadest portfolio of performance-optimized dual-processor servers for demanding workloads</li></ul> </a></div><div class="menu-item"> <a href="/en/products/single-processor"><h4><span class="nowrap">Single Processor<i class="fa fa-angle-right"></i></span></h4><ul><li>The industry’s broadest portfolio of single processor servers providing performance and efficiency</li></ul> </a></div><div class="menu-item"> <a href="/en/products/mp"><h4><span class="nowrap">Multi-Processor<i class="fa fa-angle-right"></i></span></h4><ul><li>4 and 8-socket servers designed for extremely large in-memory computing and mission-critical applications</li></ul> </a></div></div><div class="col-xs-2 col"> <a class="menu-category" href="/en/products/gpu"><h3><span class="nowrap">GPU Servers<i class="fa fa-angle-right"></i></span></h3><div>Best GPU Servers for Modern Data Centers. The Most Comprehensive AI Systems Featuring the Latest Multi-GPU and Interconnect Technologies</div> </a><div class="menu-item"> <a href="/en/products/gpu/liquid-cooled"><h4>Liquid Cooled <span class="nowrap">GPU Systems<i class="fa fa-angle-right"></i></span></h4><ul><li>Industry-leading DLC technology driving AI innovation</li></ul> </a></div><div class="menu-item"> <a href="/en/products/gpu/air-cooled"><h4>Air Cooled <span class="nowrap">GPU Systems<i class="fa fa-angle-right"></i></span></h4><ul><li>Leading thermal innovation for traditional data center environments</li></ul> </a></div></div><div class="col-xs-2 col"> <a class="menu-category" href="/en/products/twin"><h3><span class="nowrap">Twin Servers<i class="fa fa-angle-right"></i></span></h3><div>Innovative Multi-node Architectures with Reduced TCO and TCE</div> </a><div class="menu-item"> <a href="/en/products/twin/dual-processor"><h4><span class="nowrap">Dual Processor Multi-Nodes<i class="fa fa-angle-right"></i></span></h4><ul><li>Maximum density configurations for HPC, cloud, and storage applications</li></ul> </a></div><div class="menu-item"> <a href="/en/products/twin/single-processor"><h4><span class="nowrap">Single Processor Multi-Nodes<i class="fa fa-angle-right"></i></span></h4><ul><li>Optimized efficiency and single-processor performance for cloud, CDN, and hyperconverged applications</li></ul> </a></div></div><div class="col-xs-3 col"> <a class="menu-category" href="/en/products/blade"><h3><span class="nowrap">Blade Servers<i class="fa fa-angle-right"></i></span></h3><div>High Performance, Density and Efficiency with Resource Saving Architecture</div> </a><div class="menu-item"> <a href="/en/products/superblade"><h4><span class="nowrap">SuperBlade®<i class="fa fa-angle-right"></i></span></h4><ul><li>Highest Performance with Advanced Networking and NVMe</li></ul> </a></div><div class="menu-item"> <a href="/en/products/microblade"><h4><span class="nowrap">MicroBlade®<i class="fa fa-angle-right"></i></span></h4><ul><li>Highest Density, Energy-Efficiency and Value</li></ul> </a></div><div class="menu-item"> <a href="/en/products/microcloud"><h4><span class="nowrap">MicroCloud<i class="fa fa-angle-right"></i></span></h4><ul><li>Dense Multi-Node Solution for the Cloud</li></ul> </a></div></div><div class="col-xs-2 col"> <a class="menu-category" href="/en/products/storage"><h3><span class="nowrap">Storage Servers<i class="fa fa-angle-right"></i></span></h3><div>Scalable and Flexible NVMe and Hybrid Storage Architectures</div> </a><div class="menu-item"> <a href="/en/products/storage"><h4><span class="nowrap">All Storage Systems<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/products/nvme"><h4><span class="nowrap">All-Flash NVMe<i class="fa fa-angle-right"></i></span></h4><ul><li>Highest Performing Storage Solutions for Advanced Computing</li></ul> </a></div><div class="menu-item"> <a href="/en/products/top-loading-storage"><h4>Top-Loading <span class="nowrap">Storage<i class="fa fa-angle-right"></i></span></h4><ul><li>Density Maximized Storage Systems Optimized for Software-Defined Data Centers</li></ul> </a></div><div class="menu-item"> <a href="/en/products/jbof"><h4>JBOF<i class="fa fa-angle-right"></i></h4> </a></div><div class="menu-item"> <a href="/en/products/general-purpose-storage"><h4>Enterprise-Optimized <span class="nowrap">Storage<i class="fa fa-angle-right"></i></span></h4><ul><li>Application Optimized High-Performance Storage Solutions</li></ul> </a></div><div class="menu-item"> <a href="/en/products/chassis?pro=filter%3Dfeature%26feature%3DJBOD"><h4><span>JBOD Storage Enclosures<i class="fa fa-angle-right"></i></span></h4> </a></div></div></div><div class="button-group"><div> <a href="/en/products/gold-series"><span>Gold Series Servers</span></a> <a href="/en/solutions/dcbbs"><span>Data Center Building Block Solutions®&nbsp;(DCBBS)</span></a> <a href="/en/solutions/liquid-cooling"><span>Liquid Cooling <span class="nowrap">(DLC-2)</span></span></a> <a href="/en/solutions/management-software"><span>System Management Software</span></a> <a href="https://store.supermicro.com/?utm_source=corp_menu&amp;utm_medium=referral" target="_blank" rel="noopener noreferrer"><img alt="eStore" class="lazy" data-src="/sites/default/files/icons/estore_logo.svg"></a></div></div></div></div></div><div id="quicktabs-tabpage-products_menu_enterprise-1" class="quicktabs-tabpage quicktabs-hide enterprise-style system-components product js-menu-category" role="tabpanel" aria-labelledby="quicktabs-tab-products_menu_enterprise-1" tabindex="0"><div class="quicktabs-block-title"></div><div><div class="field field--name-body field--type-text-with-summary field--label-hidden field__item"><div class="row no-gutters"><div class="col-xs-3 col"> <a class="menu-category" href="/en/products/motherboards"><h3><span class="nowrap">Motherboards<i class="fa fa-angle-right"></i></span></h3> </a><div class="menu-item"> <a href="/en/products/motherboards/server-boards"><h4><span class="nowrap">Server Boards<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/products/motherboards/workstation-boards"><h4><span class="nowrap">Workstation Boards<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/products/motherboards/embedded-iot-boards"><h4><span class="nowrap">Embedded / IoT Boards<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/products/motherboards/desktop-gaming-boards"><h4><span class="nowrap">Desktop / Gaming Boards<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/products/motherboards/matrix"><h4><span class="nowrap">Motherboard Matrix<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/products/SMC_Global_skus#motherboards"><h4><span class="nowrap">Global SKUs<i class="fa fa-angle-right"></i></span></h4> </a></div></div><div class="col-xs-3 col"> <a class="menu-category" href="/en/products/chassis"><h3><span class="nowrap">Chassis<i class="fa fa-angle-right"></i></span></h3> </a><div class="menu-item"> <a href="/en/products/chassis?pro=filter%3Dformfactor%26formfactor%3D1U%2CMini-1U"><h4><span class="nowrap">1U Chassis<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/products/chassis?pro=filter%3Dformfactor%26formfactor%3D2U"><h4><span class="nowrap">2U Chassis<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/products/chassis?pro=filter%3Dformfactor%26formfactor%3D3U"><h4><span class="nowrap">3U Chassis<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/products/chassis?pro=filter%3Dformfactor%26formfactor%3D4U"><h4><span class="nowrap">4U / Tower Chassis<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/products/chassis?pro=filter%3Dformfactor%26formfactor%3DMid-Tower%2CMini-Tower%2CCompact%20Mini-Tower"><h4><span class="nowrap">Mid / Mini-Tower<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/products/chassis/embedded-iot"><h4><span class="nowrap">Embedded / IoT Chassis<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/products/chassis?pro=filter%3Dfeature%26feature%3DMobile%20Rack"><h4><span class="nowrap">Mobile Racks / Drive Kits<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/products/chassis?pro=filter%3Dfeature%26feature%3DJBOD"><h4><span class="nowrap">JBOD Storage Enclosures<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/products/SMC_Global_skus#chassis"><h4><span class="nowrap">Global SKUs<i class="fa fa-angle-right"></i></span></h4> </a></div></div><div class="col-xs-3 col"> <a class="menu-category" href="/en/products/rack"><h3><span class="nowrap">SuperRack®<i class="fa fa-angle-right"></i></span></h3> </a><div class="menu-item"> <a href="/en/solutions/rack-integration"><h4><span class="nowrap">Rack Integration Service<i class="fa fa-angle-right"></i></span></h4> </a></div></div><div class="col-xs-3 col"> <a class="menu-category" href="/en/products/accessories"><h3><span class="nowrap">Accessories<i class="fa fa-angle-right"></i></span></h3> </a><div class="menu-item"> <a href="/en/support/resources/cable"><h4><span class="nowrap">Cable Matrix<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/support/resources/riser"><h4><span class="nowrap">Riser Card Matrix<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/products/storage/cards"><h4><span class="nowrap">Storage AOC Matrix<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/support/resources/pws"><h4><span class="nowrap">Power Supply Matrix<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/support/resources/heatsink"><h4><span class="nowrap">Heatsink Matrix<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/support/resources/thermal"><h4><span class="nowrap">System Fan Matrix<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/products/chassis?pro=feature%3DMobile%20Rack"><h4><span class="nowrap">Mobile Racks / Drive Kits<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/support/resources/bezels"><h4><span class="nowrap">Front Chassis Bezels<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/products/accessories/type"><h4><span class="nowrap">Storage, I/O, Security<i class="fa fa-angle-right"></i></span></h4> </a></div></div></div><div class="button-group"><div> <a href="/en/support/product-matrices"><span>All Products</span></a> <a href="/en/products/accessories"><span>All Accessories</span></a> <a href="https://store.supermicro.com/?utm_source=corp_menu&amp;utm_medium=referral" target="_blank" rel="noopener noreferrer"><img alt="eStore" class="lazy" data-src="/sites/default/files/icons/estore_logo.svg"></a></div></div></div></div></div><div id="quicktabs-tabpage-products_menu_enterprise-2" class="quicktabs-tabpage quicktabs-hide enterprise-style embedded product js-menu-category" role="tabpanel" aria-labelledby="quicktabs-tab-products_menu_enterprise-2" tabindex="0"><div class="quicktabs-block-title"></div><div><div class="field field--name-body field--type-text-with-summary field--label-hidden field__item"><div class="row no-gutters"><div class="col-xs-4 col"><a class="menu-category" href="/en/products/edge/servers"><h3><span class="nowrap">Edge AI and IoT Systems<i class="fa fa-angle-right"></i></span></h3><div>Short-depth and small form factor systems designed to deliver compute, AI, and connectivity performance to the edge of the network</div></a><div class="menu-item"><a href="/en/products/edge/compact-edge-systems"><h4><span class="nowrap">Compact Edge Systems<i class="fa fa-angle-right"></i></span></h4><ul><li>Small Form Factor Systems for Deployments Anywhere</li></ul></a></div><div class="menu-item"><a href="/en/products/edge/rackmount-edge-servers"><h4><span class="nowrap">Rackmount Edge Servers<i class="fa fa-angle-right"></i></span></h4><ul><li>Short-depth Servers for Remote and Embedded Workloads</li></ul></a></div></div><div class="col-xs-4 col"><a class="menu-category" href="/en/products/motherboards/embedded-iot-boards"><h3><span class="nowrap">Embedded Components<i class="fa fa-angle-right"></i></span></h3><div>Motherboards and chassis designed for high-density, high-performance computing performance in space-constrained and embedded use case</div></a><div class="menu-item"><a href="/en/products/motherboards/embedded-iot-boards"><h4><span class="nowrap">Embedded Motherboards<i class="fa fa-angle-right"></i></span></h4><ul><li>Motherboards supporting high-performance, low-power processing to meet the needs of all types of embedded applications</li></ul></a></div><div class="menu-item"><a href="/en/products/chassis/embedded-iot"><h4><span class="nowrap">Embedded Chassis<i class="fa fa-angle-right"></i></span></h4><ul><li>Chassis purpose-built for high-density computing in space-constrained environments</li></ul></a></div></div></div><div class="button-group"><div><a href="/en/products/gold-series#intelligent-edge"><span>Gold Series Edge Systems</span></a><a href="/en/solutions/edge-ai"><span>Edge AI Solutions</span></a><a href="/manuals/brochure/Brochure_Edge-AI-IoT.pdf"><span>Edge AI &amp; IoT Brochure</span></a><a href="https://store.supermicro.com/?utm_source=corp_menu&amp;utm_medium=referral" target="_blank" rel="noopener noreferrer"><img alt="eStore" class="lazy" data-src="/sites/default/files/icons/estore_logo.svg"></a></div></div></div></div></div><div id="quicktabs-tabpage-products_menu_enterprise-3" class="quicktabs-tabpage quicktabs-hide enterprise-style networking product js-menu-category" role="tabpanel" aria-labelledby="quicktabs-tab-products_menu_enterprise-3" tabindex="0"><div class="quicktabs-block-title"></div><div><div class="field field--name-body field--type-text-with-summary field--label-hidden field__item"><div class="row no-gutters"><div class="col-xs-6 col"> <a class="menu-category" href="/en/products/networking/switches"><h3><span class="nowrap">Switches<i class="fa fa-angle-right"></i></span></h3> </a><div class="product-image-list"><div class="product-image"> <a href="/en/products/networking/switches#standard"> <span class="megamenu-image lazy" data-bg="/sites/default/files/inline-images/layer2.png"></span> <strong>Standard Ethernet Switches</strong> </a></div><div class="product-image"> <a href="/en/products/networking/switches#compatibility"> <span class="megamenu-image lazy" data-bg="/sites/default/files/megamenu/server-management.svg"></span> <strong>Switch/OS Compatibility</strong> </a></div></div></div><div class="col-xs-6 col prod-net-adpt"> <a class="menu-category" href="/en/products/networking/adapters"><h3><span class="nowrap">Adapters<i class="fa fa-angle-right"></i></span></h3> </a><div class="product-image-list"><div class="product-image"> <a href="/en/products/networking/adapters"> <span class="megamenu-image lazy" data-bg="/sites/default/files/inline-images/adapter.png"></span> <strong>Add-on Cards</strong> </a></div></div><ul class="menu-list menu-list-adapters"><li><a href="/en/products/networking/adapters?type=208#product_list"><span class="nowrap">1G Ethernet<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/products/networking/adapters?type=207#product_list"><span class="nowrap">10G Ethernet<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/products/networking/adapters?type=209#product_list"><span class="nowrap">25G Ethernet<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/products/networking/adapters?type=261#product_list"><span class="nowrap">100G Ethernet<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/products/networking/adapters?type=290#product_list"><span class="nowrap">200G Ethernet<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/products/networking/adapters?type=295#product_list"><span class="nowrap">400G Ethernet<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/products/networking/adapters?type=210#product_list"><span class="nowrap">InfiniBand<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/products/networking/adapters?type=254#product_list"><span class="nowrap">Fibre Channel<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/products/networking/adapters?type=341#product_list"><span class="nowrap">Omni-Path<i class="fa fa-angle-right"></i></span></a></li></ul></div></div><div class="button-group"><div> <a href="/en/products/networking"> <span>All Networking Products</span> </a> <a href="/en/support/resources/aoc/cables-transceivers"> <span>Cable/Transceiver Compatibility</span> </a> <a href="https://store.supermicro.com/cable/networking.html"> <span>Cables</span> </a> <a href="https://store.supermicro.com/transceiver.html"> <span>Transceivers</span> </a> <a href="https://store.supermicro.com/?utm_source=corp_menu&amp;utm_medium=referral" target="_blank" rel="noopener noreferrer"><img alt="eStore" class="lazy" data-src="/sites/default/files/icons/estore_logo.svg"></a></div></div></div></div></div><div id="quicktabs-tabpage-products_menu_enterprise-4" class="quicktabs-tabpage quicktabs-hide enterprise-style client product js-menu-category" role="tabpanel" aria-labelledby="quicktabs-tab-products_menu_enterprise-4" tabindex="0"><div class="quicktabs-block-title"></div><div><div class="field field--name-body field--type-text-with-summary field--label-hidden field__item"><div class="row no-gutters"><div class="col-xs-4 col"> <a class="menu-category" href="/en/products/client" style="min-height:115px"><h3><span class="nowrap">Client<i class="fa fa-angle-right"></i></span></h3><div>Powerful graphics capabilities for rendering, image processing, scientific, and engineering applications</div> </a><div class="menu-item"> <a href="/en/products/superworkstation"><h4><span class="nowrap">SuperWorkstations<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/products/client-systems"><h4><span class="nowrap">Desktop<i class="fa fa-angle-right"></i></span></h4> </a></div></div><div class="col-xs-4 col"> <a class="menu-category" href="/en/products/SuperO" style="min-height:115px"><h3><span class="nowrap">Supero™ Gaming Solutions<i class="fa fa-angle-right"></i></span></h3><div>Server quality, built for gaming – SUPERO systems by Supermicro are optimized for high performance and reliability, providing options for gamers at all levels</div> </a></div></div><div class="button-group"><div> <a href="https://store.supermicro.com/?utm_source=corp_menu&amp;utm_medium=referral" target="_blank" rel="noopener noreferrer"><img alt="eStore" class="lazy" data-src="/sites/default/files/icons/estore_logo.svg"></a></div></div></div></div></div></div></div></div></div></ul><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item menu-item--expanded"> <a href="?mlg=0"> <span class="menu-item-title">Servers &amp; Storage</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item menu-item--expanded"> <a href="?mlg=0"> <span class="menu-item-title">Rackmounts</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/products/rackmount"> <span >Rackmount Servers</span> </a></li><li class="menu-item"> <a href="/en/products/dual-processor"> <span >Dual Processor</span> </a></li><li class="menu-item"> <a href="/en/products/single-processor"> <span >Single Processor</span> </a></li><li class="menu-item"> <a href="/en/products/mp"> <span >Multi-Processor</span> </a></li></ul></li><li class="menu-item menu-item--expanded"> <a href="?mlg=0"> <span class="menu-item-title">GPU Systems</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/products/gpu"> <span >All GPU Systems</span> </a></li><li class="menu-item"> <a href="/en/products/gpu/air-cooled"> <span >Air Cooled GPU Systems</span> </a></li><li class="menu-item"> <a href="/en/products/gpu/liquid-cooled"> <span >Liquid Cooled GPU Systems</span> </a></li></ul></li><li class="menu-item menu-item--expanded"> <a href="?mlg=0"> <span class="menu-item-title">Twin</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/products/twin"> <span >All Twin Products</span> </a></li><li class="menu-item"> <a href="/en/products/twin/dual-processor"> <span >Dual Processor Multi-Node</span> </a></li><li class="menu-item"> <a href="/en/products/twin/single-processor"> <span >Single Processor Multi-Nodes</span> </a></li></ul></li><li class="menu-item menu-item--expanded"> <a href="?mlg=0"> <span class="menu-item-title">Blades</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/products/blade"> <span >All Blade Products</span> </a></li><li class="menu-item"> <a href="/en/products/superblade"> <span >SuperBlade®</span> </a></li><li class="menu-item"> <a href="/en/products/microblade"> <span >MicroBlade®</span> </a></li><li class="menu-item"> <a href="/en/products/microcloud"> <span >MicroCloud</span> </a></li></ul></li><li class="menu-item menu-item--expanded"> <a href="?mlg=0"> <span class="menu-item-title">Storage</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/products/storage"> <span >All Storage Systems</span> </a></li><li class="menu-item"> <a href="/en/products/nvme"> <span >All-Flash NVMe</span> </a></li><li class="menu-item"> <a href="/en/products/top-loading-storage"> <span >Top-Loading Storage</span> </a></li><li class="menu-item"> <a href="/en/products/jbof"> <span >JBOF</span> </a></li><li class="menu-item"> <a href="/en/products/general-purpose-storage"> <span >Enterprise-Optimized Storage</span> </a></li><li class="menu-item"> <a href="/en/products/chassis?pro=filter%3Dfeature%26feature%3DJBOD"> <span >JBOD Storage Enclosures</span> </a></li></ul></li><li class="menu-item"> <a href="/en/products/gold-series"> <span >Gold Series Servers</span> </a></li><li class="menu-item"> <a href="/en/solutions/dcbbs"> <span >Data Center Building Block Solutions® (DCBBS)</span> </a></li><li class="menu-item"> <a href="/en/solutions/liquid-cooling"> <span >Liquid Cooling (DLC-2)</span> </a></li><li class="menu-item"> <a href="/en/solutions/management-software"> <span >System Management Software</span> </a></li></ul></li><li class="menu-item menu-item--expanded"> <a href="?mlg=0"> <span class="menu-item-title">Building Blocks</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item menu-item--expanded"> <a href="/en/products/motherboards"> <span class="menu-item-title">Motherboards</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/products/motherboards"> <span >All Motherboard Products</span> </a></li><li class="menu-item"> <a href="/en/products/motherboards/server-boards"> <span >Server Boards</span> </a></li><li class="menu-item"> <a href="/en/products/motherboards/workstation-boards"> <span >Workstation Boards</span> </a></li><li class="menu-item"> <a href="/en/products/motherboards/embedded-iot-boards"> <span >Embedded / IoT Boards</span> </a></li><li class="menu-item"> <a href="/en/products/motherboards/desktop-gaming-boards"> <span >Desktop / Gaming Boards</span> </a></li><li class="menu-item"> <a href="/en/products/motherboards/matrix"> <span >Motherboard Matrix</span> </a></li></ul></li><li class="menu-item menu-item--expanded"> <a href="/en/products/chassis"> <span class="menu-item-title">Chassis</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/products/chassis"> <span >All Chassis Products</span> </a></li><li class="menu-item"> <a href="/en/products/chassis?pro=filter%3Dformfactor%26formfactor%3D1U"> <span >1U Chassis</span> </a></li><li class="menu-item"> <a href="/en/products/chassis?pro=filter%3Dformfactor%26formfactor%3D2U"> <span >2U Chassis</span> </a></li><li class="menu-item"> <a href="/en/products/chassis?pro=filter%3Dformfactor%26formfactor%3D3U"> <span >3U Chassis</span> </a></li><li class="menu-item"> <a href="/en/products/chassis?pro=filter%3Dformfactor%26formfactor%3D4U"> <span >4U / Tower Chassis</span> </a></li><li class="menu-item"> <a href="/en/products/chassis?pro=filter%3Dformfactor%26formfactor%3DMid-Tower%2CMini-Tower%2CCompact%20Mini-Tower"> <span >Mid / Mini-Tower</span> </a></li><li class="menu-item"> <a href="/en/products/chassis/embedded-iot"> <span >Embedded / IoT Chassis</span> </a></li><li class="menu-item"> <a href="/en/products/chassis?pro=feature%3DMobile%20Rack"> <span >Mobile Racks / Drive Kits</span> </a></li><li class="menu-item"> <a href="/en/products/chassis?pro=filter%3Dfeature%26feature%3DJBOD"> <span >JBOD Storage Enclosures</span> </a></li></ul></li><li class="menu-item menu-item--expanded"> <a href="/en/products/rack"> <span class="menu-item-title">SuperRack®</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/products/rack"> <span >Supermicro Rack Series</span> </a></li><li class="menu-item"> <a href="/en/solutions/rack-integration"> <span >Rack Integration Service</span> </a></li></ul></li><li class="menu-item menu-item--expanded"> <a href="/en/products/accessories"> <span class="menu-item-title">Accessories</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/support/resources/cable"> <span >Cable Matrix</span> </a></li><li class="menu-item"> <a href="/en/support/resources/riser"> <span >Riser Card Matrix</span> </a></li><li class="menu-item"> <a href="/en/products/storage/cards"> <span >Storage AOC Matrix</span> </a></li><li class="menu-item"> <a href="/en/support/resources/pws"> <span >Power Supply Matrix</span> </a></li><li class="menu-item"> <a href="/en/support/resources/heatsink"> <span >Heatsink Matrix</span> </a></li><li class="menu-item"> <a href="/en/support/resources/thermal"> <span >System Fan Matrix</span> </a></li><li class="menu-item"> <a href="/en/products/chassis?pro=feature%3DMobile%20Rack"> <span >Mobile Racks / Drive Kits</span> </a></li><li class="menu-item"> <a href="/en/support/resources/bezels"> <span >Front Chassis Bezels</span> </a></li><li class="menu-item"> <a href="/en/products/accessories/type"> <span >Storage, I/O, Security</span> </a></li></ul></li><li class="menu-item"> <a href="/en/support/product-matrices"> <span >All Products</span> </a></li><li class="menu-item"> <a href="/en/products/accessories"> <span >All Accessories</span> </a></li></ul></li><li class="menu-item menu-item--expanded"> <a href="?mlg=0"> <span class="menu-item-title">Edge, Embedded &amp; Telecom</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item menu-item--expanded"> <a href="?mlg=0"> <span class="menu-item-title">Edge AI &amp; IoT Systems</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/products/edge/servers"> <span >All Edge AI &amp; IoT Systems</span> </a></li><li class="menu-item"> <a href="/en/products/edge/compact-edge-systems"> <span >Compact Edge Systems</span> </a></li><li class="menu-item"> <a href="/en/products/edge/rackmount-edge-servers"> <span >Rackmount Edge Servers</span> </a></li></ul></li><li class="menu-item menu-item--expanded"> <a href="?mlg=0"> <span class="menu-item-title">Embedded Components</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/products/motherboards/embedded-iot-boards"> <span >Embedded Motherboards</span> </a></li><li class="menu-item"> <a href="/en/products/chassis/embedded-iot"> <span >Embedded Chassis</span> </a></li></ul></li></ul></li><li class="menu-item menu-item--expanded"> <a href="?mlg=0"> <span class="menu-item-title">Networking</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/products/networking"> <span >All Networking Products</span> </a></li><li class="menu-item"> <a href="/en/products/networking/switches"> <span >Networking Switches</span> </a></li><li class="menu-item"> <a href="/en/products/networking/adapters"> <span >Networking Adapters</span> </a></li><li class="menu-item"> <a href="/en/support/resources/aoc/cables-transceivers"> <span >Cable/Transceiver Compatibility</span> </a></li><li class="menu-item"> <a href="https://store.supermicro.com/cable/networking.html"> <span >Cables</span> </a></li><li class="menu-item"> <a href="https://store.supermicro.com/transceiver.html"> <span >Transceivers</span> </a></li></ul></li><li class="menu-item menu-item--expanded"> <a href="?mlg=0"> <span class="menu-item-title">Client</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/products/superworkstation"> <span >SuperWorkstations</span> </a></li><li class="menu-item"> <a href="/en/products/client-systems"> <span >Desktop</span> </a></li><li class="menu-item"> <a href="/en/products/SuperO"> <span >Supero™ Gaming Solutions</span> </a></li></ul></li></ul></li><li language="en" class="menu-item menu-item--expanded en gva-mega-menu mega-menu-block megamenu-no-padding"> <a href="?mlg=0"> <span class="menu-item-title">Solutions</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="sub-menu menu-block-render show-on-desktop"><div id="block-megamenusolutions" class="block block-block-content block-block-contente8f4c4c6-0b67-4370-a2da-a5f71c1142ab no-title"><div class="content block-content"><div class="field field--name-body field--type-text-with-summary field--label-hidden field__item"><div class="quicktabs-main"><div class="quicktabs-tabpage enterprise-style solution-v2 js-menu-category"><div class="row no-gutters" style="width: 100% !important;"><div class="col-xs-1 col"><a class="menu-category" href="#"><h3 class="nowrap">Industries</h3><div class="solution-cat-desc">Supermicro solutions optimized for a wide variety of industrial applications</div></a><div class="menu-item"><a href="/en/solutions/ai/federal"><h4><span class="nowrap">Federal<i class="fa fa-angle-right"></i></span></h4></a></div><div class="menu-item menu-sub"><a href="/en/solutions/finance"><h4>Financial <span class="nowrap">Services<i class="fa fa-angle-right"></i></span></h4></a><ul><li><a href="/en/solutions/ai/finance">AI for Financial <span class="nowrap">Services<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/solutions/finance">FSI <span class="nowrap">Solutions<i class="fa fa-angle-right"></i></span></a></li></ul></div><div class="menu-item"><a href="/en/solutions/iot-edge/healthcare"><h4><span class="nowrap">Healthcare<i class="fa fa-angle-right"></i></span></h4></a></div><div class="menu-item menu-sub"><a href="/en/solutions/manufacturing"><h4><span class="nowrap">Manufacturing<i class="fa fa-angle-right"></i></span></h4></a><ul><li><a href="/en/solutions/iot-edge/manufacturing">IoT Edge – <span class="nowrap">Manufacturing<i class="fa fa-angle-right"></i></span></a></li></ul></div><div class="menu-item"><a href="/en/featured/media-entertainment"><h4>Media &amp;<span class="nowrap">Entertainment<i class="fa fa-angle-right"></i></span></h4></a></div><div class="menu-item menu-sub"><a href="/en/solutions/retail"><h4><span class="nowrap">Retail<i class="fa fa-angle-right"></i></span></h4></a><ul><li><a href="/en/solutions/ai/retail/amd">AMD Solutions for <span class="nowrap">Retail AI<i class="fa fa-angle-right"></i></span></a></li></ul></div><div class="menu-item menu-sub"><a href="/en/solutions/telco"><h4><span class="nowrap">Telecom<i class="fa fa-angle-right"></i></span></h4></a><ul><li><a href="/en/solutions/ai/telco">AI for <span class="nowrap">Telco<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/solutions/5g"><span class="nowrap">5G Networking<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/products/nvidia-arc"><span class="nowrap">NVIDIA ARC<i class="fa fa-angle-right"></i></span></a></li></ul></div><div class="menu-item"><a href="/en/solutions/iot-edge/transportation"><h4><span class="nowrap">Transportation<i class="fa fa-angle-right"></i></span></h4></a></div></div><div class="col-xs-2 col"><a class="menu-category" href="/en/solutions/high-performance-computing"><h3 class="nowrap">HPC<i class="fa fa-angle-right"></i></h3><div class="solution-cat-desc">Plug-and-Play HPC cluster solutions</div></a><div class="menu-item"><a href="/en/solutions/rack-integration"><h4>Rack <span class="nowrap">Solutions<i class="fa fa-angle-right"></i></span></h4></a></div><div class="menu-item"><a href="/en/solutions/liquid-cooling"><h4>Liquid <span class="nowrap">Cooling<i class="fa fa-angle-right"></i></span></h4></a></div></div><div class="col-xs-2 col"><a class="menu-category" href="#"><h3 class="nowrap">Data Management</h3><div class="solution-cat-desc">TCO Optimized Design, high density and scaling architecture to manage and protect your data</div></a><div class="menu-item menu-sub"><a href="/en/solutions/ai-storage"><h4><span class="nowrap">AI Storage<i class="fa fa-angle-right"></i></span></h4></a><ul><li><a href="/en/solutions/ai-storage/nvidia-ai-data-platform">AI Data <span class="nowrap">Platform<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/solutions/ai-storage/data-lakes">Data <span class="nowrap">Lakes<i class="fa fa-angle-right"></i></span></a></li></ul></div><div class="menu-item"><a href="/en/solutions/software-defined-storage"><h4>Software-Defined Storage <span class="nowrap">and Memory<i class="fa fa-angle-right"></i></span></h4></a></div><div class="menu-item menu-sub"><a style="cursor: default"><h4>Hyperconverged Infrastructure<i class="fa fa-angle-right"></i></h4></a><ul><li><a href="/en/solutions/azure-local">Azure <span class="nowrap">Local<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/solutions/steeldome">SteelDome <span class="nowrap">HyperServ™<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/solutions/vmware-vsan">VMware <span class="nowrap">vSAN<i class="fa fa-angle-right"></i></span></a></li></ul></div><div class="menu-item"><a href="/en/solutions/veeam"><h4>Veeam<i class="fa fa-angle-right"></i></h4></a></div></div><div class="col-xs-2 col"><a class="menu-category" href="#"><h3>Data Analytics &amp; Enterprise Applications</h3><div class="solution-cat-desc">Purpose-Built Scalable Compute for Structured and Unstructured Data Analytics</div></a><div class="menu-item"><a href="/en/solutions/data-engineering"><h4>Data <span class="nowrap">Engineering<i class="fa fa-angle-right"></i></span></h4></a></div><div class="menu-item"><a href="/en/solutions/database-erp"><h4>Database <span class="nowrap">&amp; ERP<i class="fa fa-angle-right"></i></span></h4></a></div><div class="menu-item"><a href="/en/solutions/data-management"><h4><span class="nowrap">Microsoft<i class="fa fa-angle-right"></i></span></h4></a></div></div><div class="col-xs-2 col"><a class="menu-category" href="#"><h3>Cloud &amp; Virtualization</h3><div class="solution-cat-desc">Complete Solutions to Build Flexible Cloud Environments and Accelerate Digital Transformation</div></a><div class="menu-item"><a href="/en/solutions/csp"><h4>Cloud Service Providers <span class="nowrap">(CSPs)<i class="fa fa-angle-right"></i></span></h4></a></div><div class="menu-item menu-sub"><a style="cursor: default"><h4>IT / Hosting Services<i class="fa fa-angle-right"></i></h4></a><ul><li><a href="/en/featured/epyc4004">AMD <span class="nowrap">Solution<i class="fa fa-angle-right"></i></span></a></li></ul></div><div class="menu-item"><a href="/en/solutions/google-distributed-cloud-virtual"><h4>Google <span class="nowrap">Distributed Cloud<i class="fa fa-angle-right"></i></span></h4></a></div><div class="menu-item"><a href="/en/solutions/canonical"><h4>Canonical <span class="nowrap">OpenStack<i class="fa fa-angle-right"></i></span></h4></a></div><div class="menu-item"><a href="/en/solutions/red-hat-openstack"><h4>Red Hat <span class="nowrap">OpenStack<i class="fa fa-angle-right"></i></span></h4></a></div><div class="menu-item menu-sub"><a style="cursor: default"><h4>Kubernetes<i class="fa fa-angle-right"></i></h4></a><ul><li><a href="/en/solutions/kubernetes-canonical">Canonical <span class="nowrap">Kubernetes<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/solutions/red-hat-openshift">Red Hat<span class="nowrap"> OpenShift<i class="fa fa-angle-right"></i></span></a></li></ul></div><div class="menu-item"><a href="/en/accelerators/nvidia/vgpu"><h4>Virtual Desktop<i class="fa fa-angle-right"></i></h4></a></div></div><div class="col-xs-2 col"><a class="menu-category" href="#"><h3>5G, IoT, and Edge Computing</h3><div class="solution-cat-desc">Optimized Solutions for 5G Networks and Intelligent Device Management</div></a><div class="menu-item menu-sub"><a href="/en/solutions/telco"><h4>Telecom <span class="nowrap">Solutions<i class="fa fa-angle-right"></i></span></h4></a><ul><li><a href="/en/solutions/5g">5G <span class="nowrap">Solutions<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/solutions/ai/telco">AI for Telco<i class="fa fa-angle-right"></i></a></li></ul></div><div class="menu-item menu-sub"><a href="/en/solutions/iot-edge"><h4>IoT Edge <span class="nowrap">Solutions<i class="fa fa-angle-right"></i></span></h4></a><ul><li><a href="/en/solutions/iot-edge/healthcare"><span class="nowrap">Healthcare<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/solutions/iot-edge/manufacturing"><span class="nowrap">Manufacturing<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/solutions/retail"><span class="nowrap">Retail<i class="fa fa-angle-right"></i></span></a></li><li><a href="/en/solutions/iot-edge/transportation"><span class="nowrap">Transportation<i class="fa fa-angle-right"></i></span></a></li></ul></div><div class="menu-item"><a href="/en/solutions/edge-ai"><h4><span class="nowrap">Edge AI<i class="fa fa-angle-right"></i></span></h4></a></div></div><div class="col-xs-1 col"><a class="menu-category" href="#"><h3>Hyperscale Infrastructure</h3><div class="solution-cat-desc">Designed for the massively-scalable modern Data Center</div></a><div class="menu-item"><a href="/en/solutions/ocp"><h4>OCP <span class="nowrap">Solution<i class="fa fa-angle-right"></i></span></h4></a></div><div class="menu-item"><a href="/en/solutions/management-software/supercloud-composer"><h4>SuperCloud Composer®<span class="nowrap"> (SCC)<i class="fa fa-angle-right"></i></span></h4></a></div></div></div></div></div></div></div></div></ul><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item menu-item--expanded"> <a href="?mlg=0"> <span class="menu-item-title">Industries</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/solutions/ai/federal"> <span >Federal</span> </a></li><li class="menu-item menu-item--expanded"> <a href="/en/solutions/finance"> <span class="menu-item-title">Financial Services</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/solutions/ai/finance"> <span >AI for Financial Services</span> </a></li><li class="menu-item"> <a href="/en/solutions/finance"> <span >FSI Solutions</span> </a></li></ul></li><li class="menu-item"> <a href="/en/solutions/iot-edge/healthcare"> <span >Healthcare</span> </a></li><li class="menu-item menu-item--expanded"> <a href="/en/solutions/manufacturing"> <span class="menu-item-title">Manufacturing</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/solutions/manufacturing"> <span >Manufacturing (Home)</span> </a></li><li class="menu-item"> <a href="/en/solutions/iot-edge/manufacturing"> <span >IoT Edge – Manufacturing</span> </a></li></ul></li><li class="menu-item"> <a href="/en/featured/media-entertainment"> <span >Media &amp; Entertainment</span> </a></li><li class="menu-item menu-item--expanded"> <a href="?mlg=0"> <span class="menu-item-title">Retail</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/solutions/retail"> <span >Retail (Home)</span> </a></li><li class="menu-item"> <a href="/en/solutions/ai/retail/amd"> <span >AMD Solutions for Retail AI</span> </a></li></ul></li><li class="menu-item menu-item--expanded"> <a href="/en/solutions/telco"> <span class="menu-item-title">Telecom</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/solutions/telco"> <span >Telecom (Home)</span> </a></li><li class="menu-item"> <a href="/en/solutions/ai/telco"> <span >AI for Telco</span> </a></li><li class="menu-item"> <a href="/en/solutions/5g"> <span >5G Networking</span> </a></li><li class="menu-item"> <a href="/en/products/nvidia-arc"> <span >NVIDIA ARC</span> </a></li></ul></li><li class="menu-item"> <a href="/en/solutions/iot-edge/transportation"> <span >Transportation</span> </a></li></ul></li><li class="menu-item menu-item--expanded"> <a href="/en/solutions/high-performance-computing"> <span class="menu-item-title">HPC</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/solutions/high-performance-computing"> <span >HPC Solutions</span> </a></li><li class="menu-item"> <a href="/en/solutions/rack-integration"> <span >Rack Solutions</span> </a></li><li class="menu-item"> <a href="/en/solutions/liquid-cooling"> <span >Liquid Cooling</span> </a></li></ul></li><li class="menu-item menu-item--expanded"> <a href="?mlg=0"> <span class="menu-item-title">Data Management</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/solutions/ai-storage"> <span >AI Storage</span> </a></li><li class="menu-item"> <a href="/en/solutions/ai-storage/nvidia-ai-data-platform"> <span >AI Data Platform</span> </a></li><li class="menu-item"> <a href="/en/solutions/ai-storage/data-lakes"> <span >Data Lakes</span> </a></li><li class="menu-item"> <a href="/en/solutions/software-defined-storage"> <span >Software-Defined Storage and Memory</span> </a></li><li class="menu-item menu-item--expanded"> <a href="?mlg=0"> <span class="menu-item-title">Hyperconverged Infrastructure</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/solutions/azure-local"> <span >Azure Local</span> </a></li><li class="menu-item"> <a href="/en/solutions/steeldome"> <span >SteelDome HyperServ™</span> </a></li><li class="menu-item"> <a href="/en/solutions/vmware-vsan"> <span >VMware vSAN</span> </a></li></ul></li><li class="menu-item"> <a href="/en/solutions/veeam"> <span >Veeam</span> </a></li></ul></li><li class="menu-item menu-item--expanded"> <a href="?mlg=0"> <span class="menu-item-title">Enterprise Applications &amp; Data Analytics</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/solutions/data-engineering"> <span >Data Engineering</span> </a></li><li class="menu-item"> <a href="/en/solutions/database-erp"> <span >Database &amp; ERP</span> </a></li><li class="menu-item"> <a href="/en/solutions/data-management"> <span >Microsoft</span> </a></li><li class="menu-item"> <a href="/solutions/Product_Guide_RedHat-SMCI.pdf?mlg=0"> <span >Red Hat Product Guide (.pdf)</span> </a></li><li class="menu-item"> <a href="/solutions/Solution-Brief_NETINT_4K_Streaming.pdf?mlg=0"> <span >NETINT 4K Real-Time Streaming (.pdf)</span> </a></li></ul></li><li class="menu-item menu-item--expanded"> <a href="?mlg=0"> <span class="menu-item-title">Cloud &amp; Virtualization</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/solutions/csp"> <span >Cloud Service Providers (CSPs)</span> </a></li><li class="menu-item menu-item--expanded"> <a href="?mlg=0"> <span class="menu-item-title">IT / Hosting Services</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/featured/epyc4004?mlg=0"> <span >AMD Solution</span> </a></li></ul></li><li class="menu-item"> <a href="/en/solutions/google-distributed-cloud-virtual"> <span >Google Distributed Cloud</span> </a></li><li class="menu-item"> <a href="/en/solutions/canonical"> <span >Canonical OpenStack</span> </a></li><li class="menu-item"> <a href="/en/solutions/red-hat-openstack"> <span >Red Hat OpenStack</span> </a></li><li class="menu-item menu-item--expanded"> <a href="?mlg=0"> <span class="menu-item-title">Kubernetes</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/solutions/kubernetes-canonical"> <span >Canonical Kubernetes</span> </a></li><li class="menu-item"> <a href="/en/solutions/red-hat-openshift"> <span >Red Hat OpenShift</span> </a></li></ul></li><li class="menu-item"> <a href="/en/accelerators/nvidia/vgpu"> <span >Virtual Desktop</span> </a></li></ul></li><li class="menu-item menu-item--expanded"> <a href="?mlg=0"> <span class="menu-item-title">5G, Edge Computing, and IoT</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item menu-item--expanded"> <a href="?mlg=0"> <span class="menu-item-title">Telecom Solutions</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/solutions/telco"> <span >Telecom Solutions (Home)</span> </a></li><li class="menu-item"> <a href="/en/solutions/5g"> <span >5G Solutions</span> </a></li><li class="menu-item"> <a href="/en/solutions/ai/telco"> <span >AI for Telco</span> </a></li></ul></li><li class="menu-item menu-item--expanded"> <a href="?mlg=0"> <span class="menu-item-title">IoT Edge Solutions</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/solutions/iot-edge/healthcare"> <span >Healthcare</span> </a></li><li class="menu-item"> <a href="/en/solutions/iot-edge/manufacturing"> <span >Manufacturing</span> </a></li><li class="menu-item"> <a href="/en/solutions/retail"> <span >Retail</span> </a></li><li class="menu-item"> <a href="/en/solutions/iot-edge/transportation"> <span >Transportation</span> </a></li></ul></li><li class="menu-item"> <a href="/en/solutions/edge-ai"> <span >Edge AI</span> </a></li></ul></li><li class="menu-item menu-item--expanded"> <a href="?mlg=0"> <span class="menu-item-title">Hyperscale Infrastructure</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/solutions/ocp"> <span >OCP Solution</span> </a></li><li class="menu-item"> <a href="/en/solutions/management-software/supercloud-composer"> <span >SuperCloud Composer® (SCC)</span> </a></li></ul></li></ul></li><li language="en" class="menu-item menu-item--expanded en gva-mega-menu mega-menu-block megamenu-no-padding"> <a href="?mlg=0"> <span class="menu-item-title">Company</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="sub-menu menu-block-render show-on-desktop"><div id="block-megamenucompany" class="block block-block-content block-block-content05dacfc7-52fb-4fbf-8f78-1c565cee98ac no-title"><div class="content block-content"><div class="field field--name-body field--type-text-with-summary field--label-hidden field__item"><div class="quicktabs-main"><div class="quicktabs-tabpage enterprise-style company js-menu-category"><div class="row no-gutters" style="width: 100% !important;"><div class="col-xs-4 col"> <a class="menu-category" href="/en/about"><h3>About Us<i class="fa fa-angle-right"></i></h3> </a><div class="menu-item"> <a href="/en/jobs"><h4><span class="nowrap">Careers<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/about/green-computing"><h4><span class="nowrap">Green Computing<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/about/contact"><h4><span class="nowrap">Contact<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="https://ir.supermicro.com"><h4><span class="nowrap">Investor Relations<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/about/policies"><h4><span class="nowrap">Policies<i class="fa fa-angle-right"></i></span></h4> </a></div></div><div class="col-xs-4 col"> <a class="menu-category" href="/en/newsroom"><h3>News &amp; Events<i class="fa fa-angle-right"></i></h3> </a><div class="menu-item"> <a href="/en/newsroom/pressreleases"><h4><span class="nowrap">Press Releases<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/newsroom/news"><h4><span class="nowrap">Supermicro in the News<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/newsroom/product-reviews"><h4><span class="nowrap">Product Reviews<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/newsroom#events"><h4><span class="nowrap">Events<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/newsroom/webinars"><h4><span class="nowrap">Webinars<i class="fa fa-angle-right"></i></span></h4> </a></div></div><div class="col-xs-4 col"> <a class="menu-category" href="/en/resources"><h3>Resources<i class="fa fa-angle-right"></i></h3> </a><div class="menu-item"> <a href="/en/resources?type%5BWhite+Paper%5D=White+Paper"><h4><span class="nowrap">White Papers<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/resources?type%5BSolution+Brief%5D=Solution+Brief"><h4><span class="nowrap">Solution Briefs<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/resources?type%5BSuccess+Story%5D=Success+Story"><h4><span class="nowrap">Success Stories<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/resources?type%5BProduct+Brief%5D=Product+Brief"><h4><span class="nowrap">Product Briefs<i class="fa fa-angle-right"></i></span></h4> </a></div></div></div></div></div></div></div></div></ul><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item menu-item--expanded"> <a href="?mlg=0"> <span class="menu-item-title">About</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/about"> <span >About Us</span> </a></li><li class="menu-item"> <a href="/en/jobs"> <span >Careers</span> </a></li><li class="menu-item"> <a href="/en/about/green-computing"> <span >Green Computing</span> </a></li><li class="menu-item"> <a href="/en/about/contact"> <span >Contact</span> </a></li><li class="menu-item"> <a href="https://ir.supermicro.com/"> <span >Investor Relations</span> </a></li><li class="menu-item"> <a href="/en/about/policies"> <span >Policies</span> </a></li></ul></li><li class="menu-item menu-item--expanded"> <a href="/en/newsroom"> <span class="menu-item-title">News</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/newsroom/pressreleases"> <span >Press Releases</span> </a></li><li class="menu-item"> <a href="/en/newsroom/news"> <span >Supermicro in the News</span> </a></li><li class="menu-item"> <a href="/en/newsroom/product-reviews"> <span >Product Reviews</span> </a></li><li class="menu-item"> <a href="/en/newsroom#events"> <span >Events</span> </a></li><li class="menu-item"> <a href="/en/newsroom/webinars"> <span >Webinars</span> </a></li><li class="menu-item"> <a href="/en/newsroom"> <span >All News</span> </a></li></ul></li><li class="menu-item menu-item--expanded"> <a href="/en/resources"> <span class="menu-item-title">Resources</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/resources?type%5BWhite%20Paper%5D=White%20Paper"> <span >White Papers</span> </a></li><li class="menu-item"> <a href="/en/resources?type%5BSuccess%20Story%5D=Success%20Story"> <span >Success Stories</span> </a></li><li class="menu-item"> <a href="/en/resources?type%5BThought%20Leadership%5D=Thought%20Leadership"> <span >Thought Leadership</span> </a></li><li class="menu-item"> <a href="/en/resources?type%5BProduct%20Brief%5D=Product%20Brief"> <span >Product Briefs</span> </a></li><li class="menu-item"> <a href="/en/resources"> <span >All Resources</span> </a></li></ul></li></ul></li><li language="en" class="menu-item menu-item--expanded en gva-mega-menu mega-menu-block megamenu-no-padding"> <a href="?mlg=0"> <span class="menu-item-title">Support</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="sub-menu menu-block-render show-on-desktop"><div id="block-megamenusupport" class="block block-block-content block-block-contentacb550c7-dd03-49bf-92ee-2002244bb058 no-title"><div class="content block-content"><div class="field field--name-body field--type-text-with-summary field--label-hidden field__item"><div class="quicktabs-main"><div class="quicktabs-tabpage enterprise-style support js-menu-category"><div class="row no-gutters" style="width: 100% !important;"><div class="col-xs-3 col"> <a class="menu-category" href="/en/support"><h3>Support<i class="fa fa-angle-right"></i></h3> </a><div class="menu-item"> <a href="/FAQ/index.php?utm_source=corp&amp;utm_medium=support&amp;mlg=0"><h4><span class="nowrap">FAQs<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/support/security_center"><h4><span class="nowrap">Security Center<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="https://webpr3.supermicro.com/SupportPortal/"><h4><span class="nowrap">Technical Support<i class="fa fa-angle-right"></i></span></h4> </a></div></div><div class="col-xs-3 col"> <a class="menu-category" href="/en/support/product-resources"><h3>Technical Resources<i class="fa fa-angle-right"></i></h3> </a><div class="menu-item"> <a href="/en/support/resources/downloadcenter/swdownload"><h4><span class="nowrap">Resources &amp; Downloads<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/support/resources/downloadcenter/smsdownload"><h4><span class="nowrap">Management Software Download<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/support/manuals/?mlg=0"><h4><span class="nowrap">Manuals<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/support/quickrefs/?mlg=0"><h4><span class="nowrap">Quick-Reference Guides<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/support/product-matrices"><h4>Product Matrices <span class="nowrap">(historical product lists)<i class="fa fa-angle-right"></i></span></h4> </a></div></div><div class="col-xs-3 col"> <a class="menu-category" href="/en/support"><h3>Services<i class="fa fa-angle-right"></i></h3> </a><div class="menu-item"> <a href="/en/support/onsite-services"><h4>Onsite Services<span class="nowrap"><i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/support/rma"><h4>RMA<span class="nowrap"><i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/support/warranty"><h4>Warranty Information<span class="nowrap"><i class="fa fa-angle-right"></i></span></h4> </a></div></div><div class="col-xs-3 col"> <a class="menu-category"><h3>Partners (MySupermicro)</h3> </a><div class="menu-item"> <a href="/en/mysupermicro"><h4><span class="nowrap">Partner Portal<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/wheretobuy?utm_source=corp&amp;utm_medium=wheretobuy"><h4><span class="nowrap">Where to Buy<i class="fa fa-angle-right"></i></span></h4> </a></div><div class="menu-item"> <a href="/en/resources"><h4><span class="nowrap">Resources<i class="fa fa-angle-right"></i></span></h4> </a></div></div></div></div></div></div></div></div></ul><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/support"> <span >Services and Support – Home</span> </a></li><li class="menu-item menu-item--expanded"> <a href="/en/support"> <span class="menu-item-title">Support</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/FAQ/index.php?utm_source=corp&amp;utm_medium=support&amp;mlg=0"> <span >FAQs</span> </a></li><li class="menu-item"> <a href="/en/support/security_center"> <span >Security Center</span> </a></li><li class="menu-item"> <a href="https://webpr3.supermicro.com/SupportPortal/"> <span >Technical Support</span> </a></li></ul></li><li class="menu-item menu-item--expanded"> <a href="/en/support"> <span class="menu-item-title">Services</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/support/onsite-services"> <span >Onsite Services</span> </a></li><li class="menu-item"> <a href="/en/support/rma"> <span >RMA</span> </a></li><li class="menu-item"> <a href="/en/support/warranty"> <span >Warranty Information</span> </a></li></ul></li><li class="menu-item menu-item--expanded"> <a href="?mlg=0"> <span class="menu-item-title">Technical Resources</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/support/product-resources"> <span >Technical Resources – Home</span> </a></li><li class="menu-item"> <a href="/en/support/resources/downloadcenter/swdownload"> <span >Downloads</span> </a></li><li class="menu-item"> <a href="/en/support/resources/downloadcenter/smsdownload"> <span >Management Software Download</span> </a></li><li class="menu-item"> <a href="/support/manuals?mlg=0"> <span >Manuals</span> </a></li><li class="menu-item"> <a href="/support/quickrefs?mlg=0"> <span >Quick Reference Guides</span> </a></li><li class="menu-item"> <a href="/en/support/product-matrices?utm_source=corp&amp;utm_medium=matrix"> <span >Product Matrices (historical product lists)</span> </a></li></ul></li><li class="menu-item menu-item--expanded"> <a href="/en/mysupermicro"> <span class="menu-item-title">Partners (MySupermicro)</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="/en/mysupermicro"> <span >Partner Portal</span> </a></li><li class="menu-item"> <a href="/en/wheretobuy?utm_source=corp&amp;utm_medium=wheretobuy"> <span >Where to Buy</span> </a></li><li class="menu-item"> <a href="/en/resources"> <span >Resources</span> </a></li></ul></li></ul></li><li language="en" class="menu-item menu-item--expanded en gva-mega-menu mega-menu-block megamenu-no-padding"> <a href="?mlg=0"> <span class="menu-item-title">Buy</span> <span class="icaret nav-plus fa fa-angle-down"></span> </a><ul class="sub-menu menu-block-render show-on-desktop"><div id="block-megamenubuy" class="block block-block-content block-block-content1c4be751-c09a-4774-8416-017f77d8c257 no-title"><div class="content block-content"><div class="field field--name-body field--type-text-with-summary field--label-hidden field__item"><div class="quicktabs-main"><div class="quicktabs-tabpage enterprise-style buy js-menu-category" style="padding-bottom: 0;"><div class="row no-gutters" style="width: 100% !important;"><div class="col-xs-6 col"><a class="menu-category" href="https://store.supermicro.com/?utm_source=corp_header&amp;utm_medium=referral"><h3>eStore<i class="fa fa-angle-right"></i></h3><div>Supermicro online store</div></a></div><div class="col-xs-6 col"><a class="menu-category" href="/en/wheretobuy?utm_source=corp&amp;utm_medium=wheretobuy"><h3>Buy from Our Partners<i class="fa fa-angle-right"></i></h3><div>Find a Supermicro Authorized Partner</div></a></div></div></div></div></div></div></div></ul><ul class="menu sub-menu hide-on-desktop" ><li class="menu-item"> <a href="https://store.supermicro.com/?utm_source=corp_header&amp;utm_medium=referral"> <span >eStore</span> </a></li><li class="menu-item"> <a href="/en/wheretobuy?utm_source=corp&amp;utm_medium=wheretobuy"> <span >Buy from Our Partners</span> </a></li></ul></li></ul></div><div id="menu-bar" class="menu-bar"> <span class="one"></span> <span class="two"></span> <span class="three"></span></div></div></nav></div><div class="addition-menu js-addition-menu"><div class="addition-menu-item js-addition-menu-item search"> <a class="addition-menu-trigger"> <svg aria-label="Search" width="23" height="23" viewBox="0 0 23 23" fill="none" xmlns="http://www.w3.org/2000/svg"> <g clip-path="url(#clip0_9_325)"> <path d="M12.3408 12.3781L20.2657 20.329M14.2867 7.66517C14.2867 11.3462 11.3123 14.3303 7.64334 14.3303C3.97433 14.3303 1 11.3462 1 7.66517C1 3.9841 3.97433 1 7.64334 1C11.3123 1 14.2867 3.9841 14.2867 7.66517Z" stroke="currentColor" stroke-width="1.5"/> <path d="M21.4706 22.5312C21.763 22.8246 22.2371 22.8246 22.5295 22.5312C22.8219 22.2378 22.8219 21.7622 22.5295 21.4688L21.4706 22.5312ZM20.6693 21.7272L21.4706 22.5312L22.5295 21.4688L21.7282 20.6648L20.6693 21.7272Z" fill="currentColor"/> </g> <defs> <clipPath id="clip0_9_325"> <rect width="23" height="23" fill="white"/> </clipPath> </defs> </svg> </a></div><div class="addition-menu-item js-addition-menu-item cart"> <a class="addition-menu-trigger"> <svg aria-label="Shopping Cart" width="23" height="23" viewBox="0 0 23 23" fill="none" xmlns="http://www.w3.org/2000/svg"> <path d="M0 1.75C0 1.55109 0.0790176 1.36032 0.21967 1.21967C0.360322 1.07902 0.551088 1 0.75 1H3C3.1673 1.00005 3.32978 1.05603 3.4616 1.15904C3.59342 1.26205 3.68701 1.40618 3.7275 1.5685L4.335 4H21.75C21.8639 4.00003 21.9763 4.02602 22.0787 4.07598C22.1811 4.12594 22.2708 4.19857 22.3409 4.28836C22.411 4.37814 22.4598 4.48272 22.4834 4.59416C22.5071 4.7056 22.5051 4.82096 22.4775 4.9315L20.2275 13.9315C20.187 14.0938 20.0934 14.238 19.9616 14.341C19.8298 14.444 19.6673 14.5 19.5 14.5H6C5.8327 14.5 5.67023 14.444 5.5384 14.341C5.40658 14.238 5.31299 14.0938 5.2725 13.9315L2.415 2.5H0.75C0.551088 2.5 0.360322 2.42098 0.21967 2.28033C0.0790176 2.13968 0 1.94891 0 1.75ZM4.71 5.5L6.585 13H18.915L20.79 5.5H4.71ZM7.5 17.5C7.10218 17.5 6.72065 17.658 6.43934 17.9393C6.15804 18.2206 6 18.6022 6 19C6 19.3978 6.15804 19.7794 6.43934 20.0607C6.72065 20.342 7.10218 20.5 7.5 20.5C7.89783 20.5 8.27936 20.342 8.56066 20.0607C8.84197 19.7794 9 19.3978 9 19C9 18.6022 8.84197 18.2206 8.56066 17.9393C8.27936 17.658 7.89783 17.5 7.5 17.5ZM4.5 19C4.5 18.2044 4.81607 17.4413 5.37868 16.8787C5.94129 16.3161 6.70435 16 7.5 16C8.29565 16 9.05871 16.3161 9.62132 16.8787C10.1839 17.4413 10.5 18.2044 10.5 19C10.5 19.7956 10.1839 20.5587 9.62132 21.1213C9.05871 21.6839 8.29565 22 7.5 22C6.70435 22 5.94129 21.6839 5.37868 21.1213C4.81607 20.5587 4.5 19.7956 4.5 19ZM18 17.5C17.6022 17.5 17.2206 17.658 16.9393 17.9393C16.658 18.2206 16.5 18.6022 16.5 19C16.5 19.3978 16.658 19.7794 16.9393 20.0607C17.2206 20.342 17.6022 20.5 18 20.5C18.3978 20.5 18.7794 20.342 19.0607 20.0607C19.342 19.7794 19.5 19.3978 19.5 19C19.5 18.6022 19.342 18.2206 19.0607 17.9393C18.7794 17.658 18.3978 17.5 18 17.5ZM15 19C15 18.2044 15.3161 17.4413 15.8787 16.8787C16.4413 16.3161 17.2044 16 18 16C18.7957 16 19.5587 16.3161 20.1213 16.8787C20.6839 17.4413 21 18.2044 21 19C21 19.7956 20.6839 20.5587 20.1213 21.1213C19.5587 21.6839 18.7957 22 18 22C17.2044 22 16.4413 21.6839 15.8787 21.1213C15.3161 20.5587 15 19.7956 15 19Z" fill="currentColor"/> </svg> <span class="cart-qty"></span> </a></div><div class="addition-menu-item js-addition-menu-item account"> <a class="addition-menu-trigger"> <svg aria-label="Account" width="23" height="23" viewBox="0 0 23 23" fill="none" xmlns="http://www.w3.org/2000/svg"> <path d="M11.5 11C13.9853 11 16 8.98528 16 6.5C16 4.01472 13.9853 2 11.5 2C9.01472 2 7 4.01472 7 6.5C7 8.98528 9.01472 11 11.5 11Z" stroke="currentColor" stroke-width="1.5"/> <path d="M20 22C21.1046 22 22.0269 21.0828 21.6783 20.0347C21.2174 18.6493 20.2734 17.3708 18.9246 16.3431C16.9555 14.8429 14.2848 14 11.5 14C8.71523 14 6.04451 14.8429 4.07538 16.3431C2.72656 17.3708 1.7826 18.6493 1.32173 20.0347C0.97307 21.0828 1.89543 22 3 22H20Z" stroke="currentColor" stroke-width="1.5"/> </svg> <span class="user-greet"></span> </a><div class="addition-menu-content"><p class="message js-login">Welcome <span class="username"></span></p><ul class="menu sub-menu"><li class="menu-item js-logout"><a class="js-menu-action js-sign-in">Sign In</a></li><li class="menu-item js-logout"><a class="js-menu-action js-create">Create Account</a></li><li class="menu-item js-logout"><a class="js-menu-action js-forget">Reset Password</a></li><li class="menu-item js-login"><a class="js-menu-action js-update">Manage Account</a></li><li class="menu-item js-login"><a class="js-menu-action js-update-mail">Manage Email preferences</a></li><li class="menu-item js-login"><a class="js-menu-action js-sign-out">Sign Out</a></li></ul></div></div></div><div class="search-content"> <a class="search-content-close" href="javascript:void(0);"><img alt="Close" class="fa-close lazy" data-src="/sites/default/files/icons/close.svg" width="22px"></a><div><div id="block-addsearchblock1" class="block block-block-content block-block-contentc1f69e62-25c5-40d7-a834-438d1b5389b1 no-title"><div class="content block-content"><div class="field field--name-body field--type-text-with-summary field--label-hidden field__item"><div class="adds-components"><div class="adds-top-wrapper"><div id="searchfield-container">&nbsp;</div><div id="autocomplete-container">&nbsp;</div></div></div><script>
+((langCode) => {
+switch (langCode) {
+case "zh-hant":
+langCode = "zh_tw";
+break;
+case "zh-hans":
+langCode = "zh_cn";
+break;
+case undefined:
+langCode = "en";
+break;
+}
+window.searchResultsPageUrl = `/${langCode}/search`;
+})(document.documentElement.lang);
+</script></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></header></div><script src="/sites/default/files/static/share/json-en.js?v=20230201"></script><script src="/sites/default/files/static/share/enterprise_1.js?v=20230201"></script>
+    <!-- Google Tag Manager (noscript) -->
+    <noscript><iframe src=https://www.googletagmanager.com/ns.html?id=GTM-5KKVKC3 height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+    <!-- End Google Tag Manager (noscript) -->
+    
+    <!-- Main content START -->
+    <div id="subscription-confirm" style="display:none;">
+        <div class="sm-mt-4 sm-px-10 sm-text-lg ">
+            <span id="subscription-confirm-text">
+            </span>
+        </div>
+    </div>
+    <div id="smc-dialog-off-canvas-main-canvas" class="swd-main swd-product-resource-download smc-dialog-off-canvas-main-canvas">
+        <div class="swd-header">
+            <div class="sm-container sm-container--xl">
+                <h1>Supermicro  BIOS / BMC / Bundle  Firmware Download Center</h1>
+            </div>
+        </div>
+
+        <div class="swd-content">
+            <div class="sm-overflow-x-scroll sm:sm-justify-center sm:sm-overflow-x-visible sm-tabs sm-tabs--center">
+                <a class="sm-tabs-item">
+                     BMC Firmware Downloads 
+                                    </a>
+            </div>
+            <div class="ui-tabs-panel">
+                <div class="sm-bg-white">
+                    <article class="sm-container sm-container--lg">
+                        <h3 class="sm-title sm-title--4 sm-text-center ">
+                             
+                                BIOS / BMC / Bundle 
+                             
+                            Firmware
+
+                                                        for MBD-H12SSL-i
+                                                    </h3>
+
+                        <div class="download-list">
+
+                            
+                                
+                                
+                                                                                                            <section class="item-row">
+                                            <div class="sm-w-full sm-flex sm--mb-4">
+                                                <div class="item-col">
+                                                    <h5 class="item-title sm-text-left">Bundle</h5>
+                                                </div>
+                                            </div>
+                                            <div class="sm-w-full sm-flex sm-flex-wrap">
+                                                <div class="item-col sm-w-full sm-min-w-full md:sm-min-w-min min-width-70">
+                                                    <p class="item-intro sm-mb-4">
+
+                                                    </p>
+                                                    <dl class="desc-list">
+                                                        <div class="sm-w-full">
+                                                            <dt>File Name:</dt>
+                                                            <dd class="sm-font-semibold">H12SS-(i)(C)(CT)(NT)_3.7a_AS1.08.05_SAA1.6.0-p7.zip</dd>
+                                                        </div>
+                                                                                                                    <div class="sm-w-1/2">
+                                                                <dt>Revision:</dt>
+                                                                <dd class="sm-font-semibold">H12SS-(i)(C)(CT)(NT)_3.7a_AS1.08.05_SAA1.6.0-</dd>
+                                                            </div>
+                                                        
+                                                                                                                    <div class="sm-w-1/2">
+                                                                <dt>BIOS Revision:</dt>
+                                                                <dd class="sm-font-semibold">3.7a</dd>
+                                                            </div>
+                                                                                                                                                                            <div class="sm-w-1/2">
+                                                                <dt>BMC Firmware Revision:</dt>
+                                                                <dd class="sm-font-semibold">1.08.05</dd>
+                                                            </div>
+                                                                                                                                                                            <div class="sm-w-1/2">
+                                                                                                                                <dt>SAA Revision:</dt> <dd class='sm-font-semibold'>1.6.0-p7</dd>
+                                                            </div>
+                                                                                                                <div class="sm-w-1/2">
+                                                            <dt>Size(KB):</dt>
+                                                            <dd class="sm-font-semibold">234,886</dd>
+                                                        </div>
+
+                                                        <div class="sm-w-full">
+                                                                                                                            This zip file contains BIOS ROM, Flash utility, and Readme instructions. You may download the free <a href="http://www.winzip.com" target="_blank">WINZIP</a> utility to extract the contents of this file.
+                                                                                                                        
+                                                        </div>
+
+                                                        <div class="sm-w-full">
+                                                            <dt>MD5:</dt>
+                                                            <dd class="sm-font-semibold">1fa381ad642fe6f6a9932ed98107c783</dd>
+                                                        </div>
+                                                        <div class="sm-w-full">
+                                                            <dt>SHA1:</dt>
+                                                            <dd class="sm-font-semibold">edd979712f67c438adfaebca928d6cf5de68476a</dd>
+                                                        </div>
+                                                        <div class="sm-w-full">
+                                                            <dt>SHA256:</dt>
+                                                            <dd class="sm-font-semibold">a8d00c174a956f9432ddf4f4c24daa4ba63809fddf21088e3cce4e3232a98b0d</dd>
+                                                        </div>
+                                                        
+                                                        <div class="sm-w-full">
+                                                            <strong>Verify Your Download</strong><br>
+                                                            To ensure the file you downloaded has not been corrupted or tampered with, compare its unique digital fingerprint (hash) to the official value below.
+                                                        </div>
+
+                                                        <div class="sm-w-full">
+                                                            <strong>How to Check Your File</strong><br>
+                                                            <table id="smc-verify-description" class="table">
+                                                                <thead>
+                                                                    <tr>
+                                                                        <th class="col-sm-2"><p class="text-nowrap"><strong>Operating System</strong></p></th>
+                                                                        <th class="col-sm-10"><strong>Command to Run</strong></th>
+                                                                    </tr>
+                                                                </thead>
+                                                                <tbody>
+                                                                    <tr>
+                                                                        <td><strong>Windows</strong> (10/11)</td>
+                                                                        <td>Powershell: Get-FileHash 'path\to\DowloadedFileName' -Algorithm SHA256<br>
+                                                                        cmd: certutil -hashfile 'path\to\DowloadedFileName' SHA256
+                                                                        </td>
+                                                                    </tr>
+                                                                    <tr>
+                                                                        <td><strong>macOS/Linux</strong></td>
+                                                                        <td>sha256sum 'path/to/DowloadedFileName'</td>
+                                                                    </tr>
+                                                                </tbody>
+                                                            </table>
+                                                        </div>
+
+                                                        <div class="sm-w-full">
+                                                            <strong>Verification</strong><br>
+                                                            If the hash value generated by your command <strong>exactly matches</strong> the official checksum above, your file is intact and authentic. Supermicro recommends validating the downloaded file using multiple hash algorithms.
+                                                        </div>
+
+                                                        <div class="sm-w-full">
+                                                            <strong>WARNING!</strong><br>
+
+                                                                                                                            It is recommended to flash the Firmware for your system only when there is a Firmware-related issue. Flashing the wrong firmware can cause irreparable damage to the system.
+
+                                                                <br><br>In no event shall Supermicro be liable for direct, indirect, special, incidental, or consequential damages arising from a firmware update.	
+                                                                                                                    </div>
+
+                                                    </dl>
+                                                </div>
+                                                <div class="item-desc sm-flex-wrap sm-w-full justify-right">
+                                                    <div class="item-col item-col--fixed item-col--end item-action sm-min-w-full lg:sm-min-w-min">
+                                                                                                                    <button type="button" class="sm-btn fwdownloadtarget" id="33348" data-target-code="fw_33348" data-fwdownloadtarget="33348" onclick="downloadFirmware('firmware', '33348');">Download</button><br>
+                                                        
+                                                        
+                                                                                                                    <div class="sm-text-center sm-mt-1">
+                                                                <a class="sm-link sm-text-red-800 sm-text-sm" href="javascript: void(0)" onclick="downloadFirmwareFile('biosreleasenote', '33348');" title="download BIOS release notes">
+                                                                    BIOS Release Notes
+                                                                </a>
+                                                            </div>
+                                                        
+                                                                                                                    <div class="sm-text-center sm-mt-1">
+                                                                <a class="sm-link sm-text-red-800 sm-text-sm" href="javascript: void(0)" onclick="downloadFirmwareFile('bmcfirmwarereleasenote', '33348');" title="download BMC release notes">
+                                                                    BMC Release Notes
+                                                                </a>
+                                                            </div>
+                                                        
+                                                        
+                                                        <div class="sm-text-center sm-mt-1">
+                                                            <input type="checkbox" data-type="Bundle" id="fwNotification_33348" name="fwNotification" value="33348" onclick="subscribeToFirmware($(this).val(), 'Bundle', $(this).is(':checked') ? 1 : 0)">Receive Update Notifications
+                                                        </div>
+
+                                                        <div class="sm-text-center sm-mt-1">
+                                                            <a class="sm-link sm-text-red-800 sm-text-sm" href="/en/support/resources/downloadcenter/firmware/MBD-H12SSL-i/BMC/feed" title="subscribe to the MBD-H12SSL-i RSS Feed">
+                                                                RSS Feed
+                                                            </a>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </section>
+                                                                                                    
+                                                                                    </div>
+                        <div class="sm-my-10 sm-bg-red-800 sm--ml-4 sm--mr-4" style="height:3px"></div>
+                    </article>
+                </div>
+
+            </div>
+        </div>
+
+        <div id="smc-dialog-off-canvas" class="smc-dialog-off-canvas">
+            <button type="button" id="smc-dialog-off-canvas-close" class="smc-dialog-off-canvas-close"><span class="icon-close"><span>Close</span></span></button>
+            <div class="smc-dialog-off-canvas-body">
+                <h3 class="sm-title sm-title--4 sm-block sm-text-center">Download</h3>
+                <form id="Firmware_Survey_Form" name="Firmware_Survey_Form" action="/en/support/resources/downloadcenter/firmware/MBD-H12SSL-i/BMC" method="POST">
+                    <div class="form-row">
+                        <label class="sm-w-full">
+                            <span class="sm-fm-label sm-w-full">Work Email<span class="form-required">*</span></span>
+                            <input type="text" class="sm-fm-input sm-w-full" placeholder="Enter Email" name="email" id="email">
+                        </label>
+                    </div>
+                    <div class="form-row">
+                        <label class="sm-w-full">
+                            <span class="sm-fm-label sm-w-full">First Name<span class="form-required">*</span></span>
+                            <input type="text" class="sm-fm-input sm-w-full" placeholder="Enter First Name" name="firstname" id="firstname">
+                        </label>
+                    </div>
+                    <div class="form-row">
+                        <label class="sm-w-full">
+                            <span class="sm-fm-label sm-w-full">Last name<span class="form-required">*</span></span>
+                            <input type="text" class="sm-fm-input sm-w-full" placeholder="Enter Last Name" name="lastname" id="lastname">
+                        </label>
+                    </div>
+                    <div class="form-row">
+                        <label class="sm-w-full">
+                            <span class="sm-fm-label sm-w-full">Company Name<span class="form-required">*</span></span>
+                            <input type="text" class="sm-fm-input sm-w-full" placeholder="Enter Company Name" name="company" id="company">
+                        </label>
+                    </div>
+                                        <input type="hidden" id="smsItemId" name="smsItemId" value="">
+                    <button type="button" class="sm-btn sm-mt-4 sm-w-40" onclick="submitSurveyForm();">Submit</button>
+
+                </form>
+
+            </div>
+            <div style="display:none;">
+                <form id="Firmware_Hubspot_Form" name="Firmware_Hubspot_Form" action="/en/support/resources/downloadcenter/firmware/MBD-H12SSL-i/BMC" method="POST">
+                    <input type="text" name="email">
+                    <input type="text" name="firstname">
+                    <input type="text" name="lastname">
+                    <input type="text" name="company">
+                    <input type="text" name="receivecommunication">
+                    <button type="submit" name="submitHubspotFormBtn">Submit</button>
+                    <script type="text/javascript" id="hs-script-loader" async defer src="//js.hs-scripts.com/6669972.js"></script>
+                </form>
+            </div>
+        </div>
+
+    </div>
+    <!-- Main content END -->
+    <div class="dialog-off-canvas-main-canvas" data-off-canvas-main-canvas><div class="breadcrumbs"><div class="container"><div class="content-inner"><div><div id="block-gavias-emon-breadcrumbs" class="block block-system block-system-breadcrumb-block no-title"><div class="content block-content"> <nav class="breadcrumb" role="navigation" aria-labelledby="system-breadcrumb"><h2 id="system-breadcrumb" class="visually-hidden">Breadcrumb</h2><ol><li> <a href="/en/">Home</a></li></ol> </nav></div></div><div id="block-breadcrumbslinks" class="block block-block-content no-title"><div class="lang-switcher"><div class="content block-content"><form class="lang-dropdown-form lang_dropdown_form language_interface" ><div class="js-form-item form-item js-form-type-select form-item-lang-dropdown-select js-form-item-lang-dropdown-select form-no-label"> <label for="edit-lang-dropdown-select" class="visually-hidden">Select your language</label> <select onChange="changeLanguage(this)" style="width:100px; border: 1px solid rgba(0,0,0,.1); background-color: white" class="lang-dropdown-select-element form-select" name="lang_dropdown_select" id="lang_dropdown_select"><option value="en" data-alt-value="0">English</option><option value="zh-tw" data-alt-value="1">繁體中文</option><option value="zh-cn" data-alt-value="2">簡体中文</option><option value="ja-jp" data-alt-value="3">日本語</option><option value="de-de" data-alt-value="4">Deutsch</option><option value="es-es" data-alt-value="5">Español</option><option value="fr-fr" data-alt-value="6">Français</option> </select></div></form></div></div></div></div></div></div></div><script>
+const langcodeUrlPattern = /(?<=^\/)(?:en|zh-tw|zh-cn|ja-jp|de-de|es-es|fr-fr)(?=\/)/;
+const currentURL = new URL(window.location.href);
+const langcodeMatch = currentURL.pathname.match(langcodeUrlPattern);
+let currentLang = !langcodeMatch ? "0" : langcodeMatch[0];
+const languageIdMax = 6;
+if (currentURL.searchParams.has('mlg')) {
+var mlgValStr = currentURL.searchParams.get('mlg');
+var mlgVal = Number(mlgValStr);
+if (Number.isInteger(mlgVal) && mlgVal <= languageIdMax) {
+currentLang = mlgValStr;
+}
+}
+function changeLanguage(select) {
+var selectedLangCode = select.options[select.selectedIndex].value;
+var selectedLangId = select.options[select.selectedIndex].dataset.altValue;
+if (langcodeMatch) {
+currentURL.pathname = currentURL.pathname.replace(langcodeUrlPattern, selectedLangCode);
+window.location.href = currentURL;
+} else {
+currentURL.searchParams.set('mlg', selectedLangId);
+window.location.href = currentURL;
+}
+}
+const readyHandler = function() {
+if (window.jQuery) {
+clearInterval(timer0);
+jQuery(document).ready(function () {
+if (langcodeMatch) {
+jQuery("#lang_dropdown_select option[value='" + currentLang + "']").prop('selected', true);
+jQuery("#lang_dropdown_select option[value='" + currentLang + "']").attr('selected', 'selected');
+} else {
+jQuery("#lang_dropdown_select option[data-alt-value='" + currentLang + "']").prop('selected', true);
+jQuery("#lang_dropdown_select option[data-alt-value='" + currentLang + "']").attr('selected', 'selected');
+}
+});
+}
+}
+const timer0 = setInterval(readyHandler, 500);
+</script><footer id="footer" class="footer"><div class="footer-center"><div class="container"><div class="row"><div class="footer-5col col-md-3 col-md-1 col-xs-6 col-xxs-12 column"><div><div id="block-enterprisefooteraboutusentlinks" class="block block-block-content block-block-content90662e0b-bc1d-449e-aa82-dc019223e406"><h2 class="block-title" ><span>About us</span></h2><div class="content block-content"><div class="field field--name-body field--type-text-with-summary field--label-hidden field__item"><a href="/en/about">Company Profile</a><br><a href="/en/about/green-computing">Green Computing</a><br><a href="https://ir.supermicro.com/">Investor Relations</a><br><a href="/en/jobs">Careers</a><br><a href="/en/about/sitemap">Site Map</a><br><a href="/en/glossary">Glossary</a></div></div></div></div></div><div class="footer-5col col-md-3 col-md-1 col-xs-6 col-xxs-12 column"><div><div id="block-enterprisefooternewsentlinks" class="block block-block-content block-block-content0550ce00-650e-4900-bd71-131f384dce1f"><h2 class="block-title" ><span>News</span></h2><div class="content block-content"><div class="field field--name-body field--type-text-with-summary field--label-hidden field__item"><a href="/en/newsroom/pressreleases">Press Releases</a><br><a href="/en/newsroom/news">Supermicro in the News</a><br><a href="/en/newsroom/product-reviews">Product Reviews</a><br><a href="/en/newsroom/press-kits">Press Kits</a><br><a href="/en/newsroom#events">Events</a><br><a href="/en/newsroom/webinars">Webinars</a></div></div></div></div></div><div class="footer-5col col-md-3 col-md-1 col-xs-6 col-xxs-12 column"><div><div id="block-enterprisefooterresourcesentlinks" class="block block-block-content block-block-content9f55e225-d32f-4084-a429-e2037fcc212d"><h2 class="block-title" ><span>Resources</span></h2><div class="content block-content"><div class="field field--name-body field--type-text-with-summary field--label-hidden field__item"><a href="/en/resources?type%5BBrochure%5D=Brochure">Brochures</a><br><a href="/en/resources?type%5BProduct+Brief%5D=Product+Brief">Product Briefs</a><br><a href="/en/resources?type%5BSolution+Brief%5D=Solution+Brief">Solution Briefs</a><br><a href="/en/resources?type%5BSuccess+Story%5D=Success+Story">Success Stories</a><br><a href="/en/resources?type%5BVideo%5D=Video">Videos</a><br><a href="/en/resources?type%5BWhite+Paper%5D=White+Paper">White Papers</a><br><a href="/en/resources?type%5BThought+Leadership%5D=Thought+Leadership">Thought Leadership</a><br><a href="/en/resources?type%5BValidated+Design%5D=Validated+Design">Validated Designs</a><br><a href="/en/mysupermicro">MySupermicro</a><br><a href="https://learn-more.supermicro.com/data-center-stories">Blog</a></div></div></div></div></div><div class="footer-5col col-md-3 col-md-1 col-xs-6 col-xxs-12 column"><div><div id="block-gavias-emon-enterprisefootersupportentlinks" class="block block-block-content block-block-contenta998c691-c211-4c53-90c7-03c02ab2c49c"><h2 class="block-title" ><span>Support</span></h2><div class="content block-content"><div class="field field--name-body field--type-text-with-summary field--label-hidden field__item"><a href="/en/support">Support Home</a><br><a href="/en/support/onsite-services">Onsite Services</a><br><a href="https://webpr3.supermicro.com/SupportPortal/">Technical Support</a><br><a href="/en/support/rma">RMA</a><br><a href="/en/support/resources/downloadcenter/smsdownload">System Management</a><br><a href="/en/support/product-resources">Product Resources</a><br><a href="/en/support/security_center">Security Center</a><br><a href="/en/support/warranty">Warranty Policy</a><br><a href="/FAQ/index.php?mlg=0">FAQs</a></div></div></div></div></div><div class="footer-5col col-md-3 col-md-1 col-xs-6 col-xxs-12 column"><div><div id="block-enterprisefooterconnectfollow" class="block block-block-content block-block-content947ac673-5b8f-47e7-904a-fc3802ee5529"><h2 class="block-title" ><span>Connect &amp; Follow</span></h2><div class="content block-content"><div class="field field--name-body field--type-text-with-summary field--label-hidden field__item"><a href="/en/about/contact">Locations</a><br><a href="/contact/feedback#jsLinkContactForm">Contact Us</a><br><a href="/en/news/newsletter-sign-up">Newsletter Sign-up</a><div class="footer-social"><ul><li><a href="/en/news/newsletter-sign-up"><span class="social-icon"><img alt="Envelope Icon" class="lazy" data-src="/sites/default/files/content_resources/static_resources/icons/social/social-icon-white-email.svg" src></span></a></li><li><a href="https://www.facebook.com/Supermicro" rel="noopener noreferrer" target="_blank"><span class="social-icon social-icon-facebook"><img alt="Facebook Icon" class="lazy" data-src="/sites/default/files/content_resources/static_resources/icons/social/social-icon-white-facebook.svg" src></span></a></li><li><a href="https://x.com/Supermicro" rel="noopener noreferrer" target="_blank"><span class="social-icon social-icon-x"><img alt="X (formerly Twitter) Icon" class="lazy" data-src="/sites/default/files/content_resources/static_resources/icons/social/social-icon-white-x.svg" src></span></a></li><li><a href="https://www.linkedin.com/company/supermicro" rel="noopener noreferrer" target="_blank"><span class="social-icon social-icon-linkedin"><img alt="LinkedIn Icon" class="lazy" data-src="/sites/default/files/content_resources/static_resources/icons/social/social-icon-white-linkedin.svg" src></span></a></li><li><a href="https://www.instagram.com/supermicro_smci/" rel="noopener noreferrer" target="_blank"><span class="social-icon social-icon-instagram"><img alt="Instagram Icon" class="lazy" data-src="/sites/default/files/content_resources/static_resources/icons/social/social-icon-white-instagram.svg" src></span></a></li><li><a href="https://www.youtube.com/supermicro" rel="noopener noreferrer" target="_blank"><span class="social-icon social-icon-youtube"><img alt="YouTube Icon" class="lazy" data-src="/sites/default/files/content_resources/static_resources/icons/social/social-icon-white-youtube.svg" src></span></a></li></ul></div></div></div></div></div></div></div></div></div><div class="copyright"><div class="container"><div class="copyright-inner"><div><div id="block-enterprisecopyright" class="block block-block-content block-block-contentd475bfaf-a33b-4d7d-8ac6-1ae8b5430fa7 no-title"><div class="content block-content"><div class="field field--name-body field--type-text-with-summary field--label-hidden field__item"><div class="text-center">Copyright © <span class="copyright-year"><script>document.currentScript.replaceWith(new Date().getFullYear());</script></span> Super Micro Computer, Inc. All Rights Reserved</div><div class="text-center">Other products and companies referred to herein are trademarks or registered trademarks of their respective companies or mark holders.</div><div class="text-center" style="padding-top: 10px;"><a href="/manuals/SUPERMICRO_Logo_Guidelines.pdf" target="_blank">Click for Logo Guidelines</a> • <a href="/en/about/policies/privacy">Privacy Policy</a> • <a class="nowrap" href="/about/policies/Anti-Slavery_Human_Trafficking_Statement.pdf">Anti-Slavery and Human Trafficking Statement</a></div></div></div></div></div></div></div></div></footer><div id="overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="overlay-title-id"><div id="slidedown-overlay"> <a href="javascript:void(0)" class="closebtn" role="button" aria-label="Close" tabindex="0" onclick="closeSlidedownOverlay()">&times;</a><div class="overlay-main"><div class="overlay-title"></div><div class="overlay-content"></div></div></div></div><script type="text/javascript" src="/sites/default/files/static/support.js?v=20240510"></script></div>
+    <div id="signinModal" class="sm-spinner-overlay sm-spinner-overlay--fullscreen sm-modal-overlay sm-hidden">
+    <div class="sm-modal">
+        <div class="sm-text-center sm-px-10">
+            <p class="sm-text-lg sm-mb-8">Sign in to your Supermicro.com account to access management software downloads</p>
+            <span class="sm-mt-4"><button type="button" class="sm-btn sm-w-52" style="margin: 5px;" onclick="cancelSignIn()">Cancel</button></span>
+            <span class="sm-mt-4"><button type="button" class="sm-btn sm-w-52" style="margin: 5px;" onclick="signin()">Sign in</button></span>
+            <!--<div class="sm-mt-4"><button type="button" class="sm-btn sm-btn--outline sm-w-52" onclick="continueAsGuest()">Continue as Guest</button></div>-->
+        </div>
+    </div>
+
+</div>
+
+
+    <div id="eulaModal" class="sm-spinner-overlay sm-spinner-overlay--fullscreen sm-modal-overlay sm-hidden">
+    <div class="sm-modal">
+        <div class="sm-text-center sm-px-10">
+            <p class="sm-mt-2">Please read the 
+                                    <a class="sm-link" target="_blank" href="https://www.supermicro.com/about/policies/disclaimer.cfm">End User License Agreement (EULA)</a>
+                            </p>
+            <label class="sm-mt-1 sm-fm-check"><input type="checkbox" checked disabled class="sm-fm-check-input" name="acknowledgecheck" id="acknowledgecheck">I acknowledge that I have read, understand, and accept the EULA</label>
+            <!--
+            <p class="sm-mt-2"><input type="checkbox" checked class="sm-fm-check-input" name="eula_checked" id="eula_checked">I acknowledge that I have read, understand, and accept the EULA</p>
+-->
+            <div class="sm-flex sm-gap-2 sm-mt-8 sm-justify-center"><button type="button" class="sm-btn sm-btn--outline sm-w-44" onclick="declineEula()">Decline</button><button type="button" class="sm-btn sm-w-44" onclick="acceptEula()">Accept</button></div>
+        </div>
+    </div>
+</div></body>
+
+</html>

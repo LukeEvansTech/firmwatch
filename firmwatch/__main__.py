@@ -1,0 +1,63 @@
+"""Firmwatch command line.
+
+python -m firmwatch serve                 # pages on :8080 plus the scheduled check
+python -m firmwatch check [--no-notify]   # one check now
+python -m firmwatch import FILE.json      # add products from a list; existing names are skipped
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import sys
+
+from . import config, sweep
+from .db import FIELDS, Refused, add, open_db
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="firmwatch")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("serve")
+    sub.add_parser("check").add_argument("--no-notify", action="store_true")
+    sub.add_parser("import").add_argument("file")
+    a = ap.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    s = config.load()
+    db = open_db(s.common.db_path)
+
+    if a.cmd == "serve":
+        import uvicorn  # pylint: disable=import-outside-toplevel
+
+        from .web import create_app  # pylint: disable=import-outside-toplevel
+
+        app = create_app(s, db, start_scheduler=True)
+        uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8080")))  # nosec B104
+        return 0
+    if a.cmd == "import":
+        with open(a.file, encoding="utf-8") as f:
+            items = json.load(f)
+        known = {r["name"] for r in db.all("SELECT name FROM products")}
+        bad = 0
+        for item in items:
+            if item.get("name") in known:
+                continue
+            given = {k: str(v) for k, v in item.items()}
+            p = {f: "" for f in FIELDS} | {"scheme": "dotted"} | given
+            try:
+                add(db, p)
+            except Refused as e:
+                bad += 1
+                print(f"not added: {p['name']}: {e}", file=sys.stderr)
+        return 1 if bad else 0
+    run_id = sweep.run(db, s, trigger="cli", notify_on=not a.no_notify)
+    row = db.one("SELECT status, alerts FROM runs WHERE id = ?", run_id)
+    if row is None or row["status"] not in ("success", "partial"):
+        return 1
+    return 1 if row["alerts"].startswith("failed") else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

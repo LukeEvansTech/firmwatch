@@ -1,0 +1,7 @@
+{% macro badge(states, key) %}
+{% set label, tone = states[key] %}<span class="badge {{ tone }}">{{ label }}</span>
+{% endmacro %}
+
+{% macro source(p) %}
+{% if p["url"] %}<a href="{{ p['url'] }}">Vendor page</a>{% endif %}
+{% endmacro %}

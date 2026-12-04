@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Not saved{% endblock %}
+{% block main %}
+<h1>Not saved</h1>
+<section class="panel">
+  <div class="state error">
+    <h3>{{ why }}</h3>
+    <p class="muted">Go back to fix the form; what you typed is still there. <a href="/products">Open the products</a> to start again from what is saved.</p>
+  </div>
+</section>
+{% endblock %}
