@@ -1,0 +1,48 @@
+# Firmwatch
+
+Watches the firmware each vendor publishes against what every device runs, and alerts when a
+device falls behind. One Python process (FastAPI and Jinja) with SQLite on a volume, built on
+[fieldkit](https://github.com/LukeEvansTech/fieldkit).
+
+## What it does
+
+Once a day, for each product:
+
+1. **Latest version**, from the vendor's own page or feed, fetched plainly with the app's named
+   user agent: the RouterOS feed, Supermicro's download centre (the version is in the firmware
+   file name), Schneider's document pages for APC network cards, the TrueNAS train manifest, or
+   any page searched with a pattern (Solidigm and Intel SSD pages).
+2. **Installed version**, from a Prometheus query returning one series per device (the fleet
+   exporters already publish firmware as labels), or a version typed on the product's form.
+3. **Alert** once per new version per product, when a device may need it: one Pushover alert
+   per product and one mail per check.
+
+A product can also be set to "Not read" when its vendor shows versions only behind a sign-in or
+a script: it is listed with its link and never alerts.
+
+Pages: **Updates** (what is behind, newest release first), **Devices** (every device against
+its product's latest), **Products** (one form per product), **Runs**.
+
+## Settings
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `FIRMWATCH_DATA` | `./data` | Where the database lives |
+| `FIRMWATCH_SCHEDULE` | `0 6 * * *` | When the daily check runs (cron) |
+| `FIRMWATCH_TZ` | `Europe/London` | Time zone of the schedule |
+| `FIRMWATCH_PROMETHEUS_URL` | none | Prometheus to read installed versions from |
+| `FIRMWATCH_PUBLIC_URL`, `FIRMWATCH_ALLOWED_HOSTS` | none | Hostnames the pages answer to; with neither, only this machine |
+| `FIRMWATCH_SMTP_HOST`, `FIRMWATCH_MAIL_FROM`, `FIRMWATCH_MAIL_TO` | none | The mail; off when unset |
+| `APPRISE_URLS` | none | Alert channels (Pushover); off when unset |
+
+The rest are fieldkit's common settings (`config.Common`).
+
+## Run it
+
+```sh
+pip install -r requirements.txt -r requirements-dev.txt
+python -m pytest -q
+python -m firmwatch import products.json   # a list of products, one object each
+python -m firmwatch check --no-notify
+python -m firmwatch serve
+```
