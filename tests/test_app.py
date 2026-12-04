@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from fieldkit import runs
 from firmwatch import config
 from firmwatch import db as store
-from firmwatch import status, sweep
+from firmwatch import status, sweep, web
 from firmwatch.web import create_app
 
 BASE = "https://firmwatch.example.test"
@@ -323,3 +323,22 @@ def test_applying_a_form_with_the_same_query_keeps_its_devices(env):
     rev = db.one("SELECT rev FROM products WHERE id = ?", pid)["rev"]
     store.change(db, pid, rev, {"query": "a\r\nb", "name": "Board Y BMC"})
     assert [d.name for d in status.products(db)[0].devices] == ["node-a"]
+
+
+def test_a_fresh_start_with_no_products_runs_no_check(env, monkeypatch):
+    """The start-up catch-up skips an empty database, so a new install's Runs page does not
+    open on a failed check; once a product exists, a missed check still runs at start."""
+    s, db, _ = env
+    started = []
+    monkeypatch.setattr(web.scheduler, "start", lambda *a, **k: None)
+    monkeypatch.setattr(web.threading, "Thread", lambda **k: started.append(k) or _NoThread())
+    create_app(s, db, start_scheduler=True)
+    assert not started
+    bmc(db)
+    create_app(s, db, start_scheduler=True)
+    assert len(started) == 1
+
+
+class _NoThread:  # pylint: disable=too-few-public-methods
+    def start(self):
+        pass
