@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "_macros.html" import source %}
+{% block title %}Updates{% endblock %}
+{% block main %}
+<h1>Updates</h1>
+<section class="panel">
+  <header><h2>Behind, newest release first</h2></header>
+  {% if behind %}
+  <div class="scroll" tabindex="0" role="region" aria-label="Products behind">
+    <table>
+      <thead>
+        <tr><th>Product</th><th>Latest</th><th>Released or first seen</th><th>Devices behind</th><th>Source</th></tr>
+      </thead>
+      <tbody>
+        {% for p in behind %}
+        <tr>
+          <td><b>{{ p.row["name"] }}</b></td>
+          <td class="num" data-label="Latest">{{ p.row["latest"] }}</td>
+          <td class="num" data-label="First seen">{{ (p.row["latest_since"] or "")[:10] }}</td>
+          <td data-label="Devices behind">
+            {% for d in p.behind %}<span>{{ d.name or "Typed" }} <span class="num">{{ d.installed }}</span></span>{% if not loop.last %}<br />{% endif %}{% endfor %}
+          </td>
+          <td data-label="Source">{{ source(p.row) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="state">
+    <h3>Nothing is behind</h3>
+    <p class="muted">Every device whose version could be compared runs its latest firmware. <a href="/devices">See every device</a> for the ones that could not be compared.</p>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

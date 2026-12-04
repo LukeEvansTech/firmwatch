@@ -1,0 +1,82 @@
+"""Is one firmware version newer than another? One parser per numbering scheme.
+
+A version a scheme cannot read is unknown, never older: ``newer`` answers ``None`` and the
+page says so, rather than calling a device current or behind on a guess.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+
+Key = tuple
+
+_DOTTED = re.compile(r"v?(\d+(?:\.\d+)*)")
+_LETTERED = re.compile(r"v?(\d+(?:\.\d+)*)([a-z]?)")
+_PREFIXED = re.compile(r"([A-Z0-9]*[A-Z])(\d+)")
+_HOTFIX = re.compile(r"(.+?)(?:_(\d+))?")
+
+
+def dotted(v: str) -> Key | None:
+    """``7.25.2``, ``01.08.05``, ``v2.5.3.3``. Leading zeros do not count; a missing part is 0."""
+    m = _DOTTED.fullmatch(v.strip().lower())
+    if not m:
+        return None
+    parts = [int(p) for p in m.group(1).split(".")]
+    while len(parts) > 1 and parts[-1] == 0:
+        parts.pop()
+    return tuple(parts)
+
+
+def lettered(v: str) -> Key | None:
+    """Supermicro BIOS: ``2.8`` < ``2.8a`` < ``2.8b`` < ``2.9``."""
+    m = _LETTERED.fullmatch(v.strip().lower())
+    if not m:
+        return None
+    base = dotted(m.group(1))
+    return None if base is None else (base, m.group(2))
+
+
+def prefixed(v: str) -> Key | None:
+    """A line name ending in a letter, then a number: Intel ``E2010650``, Solidigm ``VDV10194``,
+    Micron ``E2MU200``, Broadcom ``P24``. Versions of different lines are not compared."""
+    m = _PREFIXED.fullmatch(v.strip().upper())
+    return None if not m else (m.group(1), int(m.group(2)))
+
+
+def hotfix(v: str) -> Key | None:
+    """OPNsense: ``26.7.6`` < ``26.7.6_3`` < ``26.7.10``."""
+    m = _HOTFIX.fullmatch(v.strip())
+    base = dotted(m.group(1)) if m else None
+    return None if m is None or base is None else (base, int(m.group(2) or 0))
+
+
+SCHEMES: dict[str, Callable[[str], Key | None]] = {
+    "dotted": dotted,
+    "lettered": lettered,
+    "prefixed": prefixed,
+    "hotfix": hotfix,
+}
+
+
+def newer(scheme: str, a: str | None, b: str | None) -> bool | None:
+    """True when ``a`` is newer than ``b``, False when not, None when either is unreadable."""
+    if not a or not b:
+        return None
+    ka, kb = SCHEMES[scheme](a), SCHEMES[scheme](b)
+    if ka is None or kb is None:
+        return None
+    if scheme == "prefixed" and ka[0] != kb[0]:
+        return None
+    return ka > kb
+
+
+def newest(scheme: str, found: list[str]) -> str | None:
+    """The newest readable version among those a page lists, or None if none is readable."""
+    best: str | None = None
+    for v in found:
+        if SCHEMES[scheme](v) is None:
+            continue
+        if best is None or newer(scheme, v, best):
+            best = v
+    return best

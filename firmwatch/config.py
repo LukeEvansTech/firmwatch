@@ -1,0 +1,34 @@
+"""Settings from the environment. Every value has a default that works on a laptop."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from fieldkit import guard, net
+from fieldkit.config import Common, env_str
+
+
+@dataclass(frozen=True)
+class Settings:
+    common: Common
+    # One check a day; vendors publish firmware rarely.
+    schedule: str
+    # Hostnames the pages answer to: FIRMWATCH_ALLOWED_HOSTS and the public URL. Closed when
+    # neither is set: only this machine.
+    hosts: frozenset[str]
+    # Where installed versions are read (the fleet exporters' series). Never shown on a page.
+    prometheus_url: str = field(repr=False)
+
+
+def load() -> Settings:
+    common = Common.load("FIRMWATCH")
+    hosts = guard.allowed_hosts(env_str("FIRMWATCH_ALLOWED_HOSTS"), common.public_url)
+    s = Settings(
+        common=common,
+        schedule=env_str("FIRMWATCH_SCHEDULE", "0 6 * * *"),
+        hosts=hosts or frozenset(),
+        prometheus_url=env_str("FIRMWATCH_PROMETHEUS_URL").rstrip("/"),
+    )
+    # Vendors see who is asking: name the app and where its code is.
+    net.set_agent(f"firmwatch/{common.version} (+https://github.com/LukeEvansTech/firmwatch)")
+    return s

@@ -1,0 +1,247 @@
+"""One check: read every product's latest version and every device's installed version, then
+alert on what is new.
+
+- A failed read keeps the last good result and records the error; it is never "up to date".
+- A product's first good read is a baseline: it is recorded and announced to nobody.
+- A product is marked alerted only after the alert that carried it went.
+- The sweep writes a product's readings only if the product was not changed meanwhile
+  (``rev``), so a form saved during a sweep is never overwritten with a stale reading.
+"""
+
+from __future__ import annotations
+
+import logging
+import ssl
+import time
+import urllib.error
+from pathlib import Path
+
+from fieldkit import design, mail, net, notify, runs
+from fieldkit.db import DB
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+
+from . import installed, sources, status, versions
+from .config import Settings
+
+log = logging.getLogger(__name__)
+ENV = Environment(
+    loader=FileSystemLoader([Path(__file__).parent / "templates", design.PATH]),
+    autoescape=select_autoescape(["html"]),
+)
+INSTALLED = "Installed versions"
+# A check counts only when it read a latest version and none of its alerts failed: installed
+# versions alone are not a check of the vendors.
+DELIVERED = (
+    runs.DELIVERED
+    + " AND alerts NOT LIKE 'failed%' AND EXISTS (SELECT 1 FROM run_sources s"
+    + f" WHERE s.run_id = runs.id AND s.count IS NOT NULL AND s.name != '{INSTALLED}')"
+)
+
+
+def reason(e: Exception) -> str:
+    """Why a read failed, safe to store and show: never a URL, a query or a credential."""
+    if isinstance(e, urllib.error.HTTPError):
+        refused = ", the vendor refused the read" if e.code in (401, 403) else ""
+        return f"HTTP {e.code}{refused}"
+    if isinstance(e, urllib.error.URLError):
+        why = e.reason
+        if isinstance(why, ssl.SSLCertVerificationError):
+            return "could not connect: the site's certificate is not trusted here"
+        return f"could not connect ({type(why).__name__})"
+    if isinstance(e, (ValueError, net.RequestError)):
+        return str(e)  # written by this app or by fieldkit: method, host and reason only
+    return type(e).__name__
+
+
+def coverage(db: DB, run_id: int) -> list[str]:
+    """One line per source of a check, in this app's words."""
+    lines = []
+    for r in db.all("SELECT * FROM run_sources WHERE run_id = ? ORDER BY name", run_id):
+        if r["count"] is None:
+            lines.append(f"{r['name']}: check failed ({r['error']})")
+        elif r["name"] == INSTALLED:
+            lines.append(
+                f"{INSTALLED}: {r['count']} devices" + (f", {r['error']}" if r["error"] else "")
+            )
+        else:
+            lines.append(f"{r['name']}: read")
+    return lines
+
+
+def run(db: DB, s: Settings, trigger: str = "schedule", notify_on: bool = True) -> int:
+    """Run one check; returns its run id, or 0 when another check is still going."""
+    with runs.only(db) as mine:  # checks never overlap, across processes too
+        return _run(db, s, trigger, notify_on) if mine else 0
+
+
+def _run(db: DB, s: Settings, trigger: str, notify_on: bool) -> int:
+    run_id = runs.start(db, trigger)
+    try:
+        rows = db.all("SELECT * FROM products ORDER BY name")  # read under the lock
+        for p in rows:
+            if p["reader"] != "none":
+                _latest(db, run_id, p)
+        _installed(db, s, run_id, [p for p in rows if p["query"]])
+        result = deliver(db, s, run_id, _due(db)) if notify_on else "off"
+        runs.finish(db, run_id, alerts=result)
+    except Exception as e:  # pylint: disable=broad-exception-caught
+        log.exception("check crashed")
+        runs.finish(db, run_id, status="failed", error=type(e).__name__)
+    return run_id
+
+
+def _latest(db: DB, run_id: int, p) -> None:
+    started, stamp = time.monotonic(), runs.now()
+    try:
+        version = sources.read(p)
+    except Exception as e:  # pylint: disable=broad-exception-caught
+        why = reason(e)
+        db.run(
+            "UPDATE products SET checked = ?, error = ? WHERE id = ? AND rev = ?",
+            stamp,
+            why,
+            p["id"],
+            p["rev"],
+        )
+        runs.source(db, run_id, p["name"], error=why, seconds=time.monotonic() - started)
+        return
+    db.run(
+        "UPDATE products SET latest_since = CASE WHEN latest = ? THEN latest_since ELSE ? END,"
+        " latest = ?, checked = ?, error = NULL WHERE id = ? AND rev = ?",
+        version,
+        stamp,
+        version,
+        stamp,
+        p["id"],
+        p["rev"],
+    )
+    runs.source(db, run_id, p["name"], count=1, seconds=time.monotonic() - started)
+
+
+def _installed(db: DB, s: Settings, run_id: int, rows) -> None:
+    """One query per product; a failed query keeps the devices last read."""
+    if not rows:
+        return
+    started, count, failed = time.monotonic(), 0, []
+    for p in rows:
+        try:
+            found = installed.read(
+                s.prometheus_url, p["query"], p["device_label"], p["version_label"]
+            )
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            failed.append(p["name"])
+            db.run(
+                "UPDATE products SET devices_error = ? WHERE id = ? AND rev = ?",
+                reason(e),
+                p["id"],
+                p["rev"],
+            )
+            continue
+        with db.tx() as c:
+            c.execute("BEGIN IMMEDIATE")
+            still = c.execute(
+                "UPDATE products SET devices_read = ?, devices_error = NULL"
+                " WHERE id = ? AND rev = ?",
+                (runs.now(), p["id"], p["rev"]),
+            ).rowcount
+            if still:
+                c.execute("DELETE FROM devices WHERE product_id = ?", (p["id"],))
+                c.executemany(
+                    "INSERT INTO devices (product_id, device, installed) VALUES (?, ?, ?)",
+                    [(p["id"], d, v) for d, v in found.items()],
+                )
+                count += len(found)
+    error = f"not read for {', '.join(failed)}" if failed else None
+    if failed and len(failed) == len(rows):
+        runs.source(db, run_id, INSTALLED, error=error, seconds=time.monotonic() - started)
+    else:
+        runs.source(
+            db,
+            run_id,
+            INSTALLED,
+            count=count,
+            error=error,
+            seconds=time.monotonic() - started,
+            partial=bool(failed),
+        )
+
+
+def _due(db: DB) -> list[status.Product]:
+    """Products whose latest version moved since it was last handled and a device may need it.
+    A first good read, or a move every device is already on, is handled without an alert."""
+    due = []
+    for prod in status.products(db):
+        p = prod.row
+        if p["reader"] == "none" or p["error"] or not p["latest"] or p["alerted"] == p["latest"]:
+            continue
+        if versions.newer(p["scheme"], p["latest"], p["alerted"]) is False:
+            continue  # the vendor went back to an older release: nothing new
+        nobody = prod.devices and all(d.state == "current" for d in prod.devices)
+        if p["alerted"] is None or nobody:
+            db.run(
+                "UPDATE products SET alerted = ? WHERE id = ? AND latest = ?",
+                p["latest"],
+                p["id"],
+                p["latest"],
+            )
+            continue
+        due.append(prod)
+    return due
+
+
+def deliver(db: DB, s: Settings, run_id: int, due: list[status.Product]) -> str:
+    """Mail the check's new releases, then one alert per product; 'nothing new', 'off', a
+    summary of what went, or 'failed: ...' when any send failed. A release is handled once
+    the mail or its alert went."""
+    if not due:
+        return "nothing new"
+    c = s.common
+    mailed = _mail(db, s, run_id, due) if c.mail_on else "off"
+    results = [mailed]
+    for prod in due:
+        p = prod.row
+        facts = [p["latest"]]
+        if prod.behind:
+            parse = versions.SCHEMES[p["scheme"]]  # every device behind has a readable version
+            oldest = min((parse(d.installed) or (), d.installed) for d in prod.behind)[1]
+            facts.append(f"{len(prod.behind)} behind, oldest {oldest}")
+        else:
+            facts.append("installed version unknown")
+        title, body, button = notify.compose("New firmware", p["name"], facts, "release")
+        pushed = notify.send(c.apprise_urls, title, body, p["url"], button)
+        results.append(pushed)
+        if "sent" in (pushed, mailed):  # retrying would repeat what already arrived
+            db.run(
+                "UPDATE products SET alerted = ? WHERE id = ? AND latest = ?",
+                p["latest"],
+                p["id"],
+                p["latest"],
+            )
+    failed = [r for r in results if r.startswith("failed")]
+    if failed:
+        return failed[0]
+    return "off" if all(r == "off" for r in results) else "sent"
+
+
+def _mail(db: DB, s: Settings, run_id: int, due: list[status.Product]) -> str:
+    c = s.common
+    count = f"{len(due)} new firmware release{'s' if len(due) != 1 else ''}"
+    subject = f"Firmwatch: {count}"
+    cover = coverage(db, run_id)
+    html = ENV.get_template("mail.html").render(
+        d=design.mail("firmwatch"),
+        due=due,
+        coverage=cover,
+        link=c.link,
+        subject=subject,
+        heading=count,
+    )
+    text = "\n".join(
+        [subject, ""]
+        + [f"{p.row['name']}: {p.row['latest']}  {p.row['url']}" for p in due]
+        + [""]
+        + cover
+    )
+    return mail.send(
+        c.smtp_host, c.smtp_port, c.mail_from, c.mail_to, subject, html, text, None, "Firmwatch"
+    )
