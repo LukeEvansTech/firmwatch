@@ -91,6 +91,7 @@ def pattern(raw: str, regex: str, scheme: str) -> str:
     """The newest version on a page that lists several, found by the product's own pattern
     (``VDV1\\d{4}``). The pattern's first group, or its whole match, is the version."""
     found = [m.group(1) if m.groups() else m.group(0) for m in re.finditer(regex, page_text(raw))]
+    found = [v for v in found if v]  # an optional group that did not take part
     best = versions.newest(scheme, found)
     if best is None:
         raise ValueError("the product's pattern matched nothing readable on the page")

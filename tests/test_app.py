@@ -265,3 +265,61 @@ def test_only_our_hosts_are_answered_and_a_cross_site_write_is_refused(env, monk
     assert TestClient(create_app(s, db)).get("/").status_code == 400  # Host: testserver
     assert client.post("/check", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
     assert client.post("/check", follow_redirects=False).status_code == 303
+
+
+def test_devices_from_a_failed_installed_read_are_never_up_to_date(env):
+    s, db, state = env
+    bmc(db)
+    state["latest"]["Board X BMC"] = "1.0"
+    state["installed"]["fw_info"] = {"node-a": "1.0"}
+    sweep.run(db, s)
+    assert status.products(db)[0].state == "current"
+    del state["installed"]["fw_info"]
+    sweep.run(db, s)
+    [p] = status.products(db)
+    assert [d.state for d in p.devices] == ["failed"] and p.state == "failed"
+
+
+def test_a_vendor_going_back_to_an_older_release_is_not_announced(env):
+    s, db, state = env
+    bmc(db)
+    state["installed"]["fw_info"] = {"node-a": "0.9"}
+    for latest in ("1.1", "1.0", "1.1", "1.2"):  # baseline, pulled, back, really new
+        state["latest"]["Board X BMC"] = latest
+        sweep.run(db, s)
+    assert state["pushed"] == ["New firmware: Board X BMC"]  # for 1.2 only
+
+
+def test_a_release_that_went_by_mail_is_not_sent_again_when_the_push_failed(env, monkeypatch):
+    _, db, state = env
+    for name, value in (("SMTP_HOST", "mail.example.test"), ("MAIL_FROM", "a@example.test")):
+        monkeypatch.setenv(f"FIRMWATCH_{name}", value)
+    monkeypatch.setenv("FIRMWATCH_MAIL_TO", "b@example.test")
+    s = config.load()
+    mailed = []
+    monkeypatch.setattr(sweep.mail, "send", lambda *a, **k: mailed.append(a[4]) or "sent")
+    bmc(db)
+    state["installed"]["fw_info"] = {"node-a": "0.9"}
+    state["latest"]["Board X BMC"] = "1.0"
+    sweep.run(db, s)
+    state["latest"]["Board X BMC"], state["push"] = "1.1", "failed: ConnectionError"
+    sweep.run(db, s)
+    sweep.run(db, s)
+    assert mailed == ["Firmwatch: 1 new firmware release"]
+
+
+def test_an_optional_group_that_did_not_match_is_skipped():
+    page = "<p>Release 7.2.2</p><p>Release notes</p>"
+    assert sweep.sources.pattern(page, r"Release(?: (\d[\d.]*))?", "dotted") == "7.2.2"
+
+
+def test_applying_a_form_with_the_same_query_keeps_its_devices(env):
+    s, db, state = env
+    pid = bmc(db)
+    db.run("UPDATE products SET query = ? WHERE id = ?", "a\nb", pid)
+    state["latest"]["Board X BMC"] = "1.0"
+    state["installed"]["a\nb"] = {"node-a": "1.0"}
+    sweep.run(db, s)
+    rev = db.one("SELECT rev FROM products WHERE id = ?", pid)["rev"]
+    store.change(db, pid, rev, {"query": "a\r\nb", "name": "Board Y BMC"})
+    assert [d.name for d in status.products(db)[0].devices] == ["node-a"]

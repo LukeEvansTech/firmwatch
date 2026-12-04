@@ -22,7 +22,7 @@
       <dd>{{ p.row["devices_read"] | ago }}{% if p.row["devices_error"] %}: {{ p.row["devices_error"] }}{% endif %}</dd>
       {% endif %}
       <dt>Source</dt>
-      <dd>{{ source(p.row) or "None" }}</dd>
+      <dd>{{ source(p.row) if p.row["url"] else "None" }}</dd>
     </dl>
   </div>
   {% if p.devices %}

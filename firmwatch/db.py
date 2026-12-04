@@ -127,7 +127,7 @@ def add(db: DB, p: dict) -> int:
             cols, marks = ", ".join(FIELDS), ", ".join("?" * len(FIELDS))
             cur = c.execute(
                 f"INSERT INTO products ({cols}) VALUES ({marks})",  # nosec B608: fixed names
-                [p[f] for f in FIELDS],
+                [p[f].replace("\r\n", "\n") for f in FIELDS],
             )
             return int(cur.lastrowid or 0)
     except sqlite3.IntegrityError as e:
@@ -144,7 +144,8 @@ def change(db: DB, product_id: int, rev: int, sent: dict) -> None:
         if row is None:
             raise Stale()
         stored = {f: row[f] for f in FIELDS}
-        merged = stored | {f: sent[f] for f in FIELDS if f in sent}
+        # A browser sends a textarea's line breaks as CRLF: the same text is not a change.
+        merged = stored | {f: sent[f].replace("\r\n", "\n") for f in FIELDS if f in sent}
         changed = [f for f in FIELDS if merged[f] != stored[f]]
         if not changed:
             return

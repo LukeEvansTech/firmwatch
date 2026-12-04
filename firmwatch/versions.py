@@ -19,7 +19,7 @@ _HOTFIX = re.compile(r"(.+?)(?:_(\d+))?")
 
 def dotted(v: str) -> Key | None:
     """``7.25.2``, ``01.08.05``, ``v2.5.3.3``. Leading zeros do not count; a missing part is 0."""
-    m = _DOTTED.fullmatch(v.strip())
+    m = _DOTTED.fullmatch(v.strip().lower())
     if not m:
         return None
     parts = [int(p) for p in m.group(1).split(".")]

@@ -174,9 +174,16 @@ def _due(db: DB) -> list[status.Product]:
         p = prod.row
         if p["reader"] == "none" or p["error"] or not p["latest"] or p["alerted"] == p["latest"]:
             continue
+        if versions.newer(p["scheme"], p["latest"], p["alerted"]) is False:
+            continue  # the vendor went back to an older release: nothing new
         nobody = prod.devices and all(d.state == "current" for d in prod.devices)
         if p["alerted"] is None or nobody:
-            db.run("UPDATE products SET alerted = ? WHERE id = ?", p["latest"], p["id"])
+            db.run(
+                "UPDATE products SET alerted = ? WHERE id = ? AND latest = ?",
+                p["latest"],
+                p["id"],
+                p["latest"],
+            )
             continue
         due.append(prod)
     return due
@@ -184,7 +191,8 @@ def _due(db: DB) -> list[status.Product]:
 
 def deliver(db: DB, s: Settings, run_id: int, due: list[status.Product]) -> str:
     """Mail the check's new releases, then one alert per product; 'nothing new', 'off', a
-    summary of what went, or 'failed: ...' when any send failed."""
+    summary of what went, or 'failed: ...' when any send failed. A release is handled once
+    the mail or its alert went."""
     if not due:
         return "nothing new"
     c = s.common
@@ -202,7 +210,7 @@ def deliver(db: DB, s: Settings, run_id: int, due: list[status.Product]) -> str:
         title, body, button = notify.compose("New firmware", p["name"], facts, "release")
         pushed = notify.send(c.apprise_urls, title, body, p["url"], button)
         results.append(pushed)
-        if pushed == "sent" or (pushed == "off" and mailed == "sent"):
+        if "sent" in (pushed, mailed):  # retrying would repeat what already arrived
             db.run(
                 "UPDATE products SET alerted = ? WHERE id = ? AND latest = ?",
                 p["latest"],

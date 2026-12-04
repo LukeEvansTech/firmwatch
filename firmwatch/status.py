@@ -77,7 +77,14 @@ def product(db: DB, row) -> Product:
         pairs = [(d["device"], d["installed"]) for d in found]
     else:
         pairs = [("", row["installed"])] if row["installed"] else []
-    return Product(row, [Device(n, v, state(row, v)) for n, v in pairs])
+    stale = bool(row["query"] and row["devices_error"])  # these devices are the last good read
+    return Product(row, [Device(n, v, _device(row, v, stale)) for n, v in pairs])
+
+
+def _device(row, installed: str, stale: bool) -> str:
+    """A device from a failed installed read can still be behind, but never up to date."""
+    s = state(row, installed)
+    return "failed" if stale and s == "current" else s
 
 
 def products(db: DB) -> list[Product]:
