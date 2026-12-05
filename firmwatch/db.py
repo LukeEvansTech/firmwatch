@@ -90,6 +90,7 @@ def migrate(c: sqlite3.Connection) -> None:
     add_column(c, "products", "file", "TEXT NOT NULL DEFAULT ''")
     add_column(c, "products", "file_error", "TEXT")
 
+
 _LABEL = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
