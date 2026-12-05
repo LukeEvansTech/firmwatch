@@ -7,14 +7,15 @@ import datetime as dt
 import threading
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi import Depends, FastAPI, Form, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from fieldkit import design, guard, metrics, runs, scheduler
 from fieldkit.db import DB
 
 from . import db as store
-from . import status, sweep, versions
+from . import files, status, sweep, versions
 from .config import Settings
 
 HERE = Path(__file__).parent
@@ -81,6 +82,48 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             schemes=list(versions.SCHEMES),
         )
 
+    data = s.common.db_path.parent
+
+    @app.get("/files", response_class=HTMLResponse)
+    def files_page(request: Request):
+        kept: dict[int | None, list] = {}
+        for row in db.all("SELECT * FROM files ORDER BY product, saved DESC"):
+            kept.setdefault(row["product_id"], []).append(row)
+        return page(
+            request,
+            "files.html",
+            "files",
+            products=db.all("SELECT * FROM products ORDER BY name"),
+            kept=kept,
+        )
+
+    @app.get("/files/{file_id}/{name}")
+    def download(file_id: int, name: str):
+        row = db.one("SELECT * FROM files WHERE id = ? AND name = ?", file_id, name)
+        if row is None or not files.path(data, row).is_file():
+            raise HTTPException(404)
+        return FileResponse(files.path(data, row), filename=row["name"])
+
+    @app.post("/products/{product_id}/files", dependencies=writes)
+    async def upload(request: Request, product_id: int):
+        form = await request.form()
+        p = db.one("SELECT * FROM products WHERE id = ?", product_id)
+        version, sent = str(form.get("version", "")).strip(), form.get("file")
+        if p is None:
+            return refused(request, STALE, 409)
+        if not version or len(version) > 60:
+            return refused(request, "Say which version the file is.")
+        if sent is None or isinstance(sent, str) or not sent.filename:
+            return refused(request, "Choose a file to upload.")
+        chunks = iter(lambda: sent.file.read(files.CHUNK), b"")
+        try:
+            await run_in_threadpool(
+                files.save, db, data, p, version, files.safe_name(sent.filename), "upload", chunks
+            )
+        except ValueError as e:
+            return refused(request, f"Not kept: {e}.")
+        return RedirectResponse(f"/files#p{product_id}", status_code=303)
+
     @app.get("/runs", response_class=HTMLResponse)
     def runs_page(request: Request):
         rows = db.all("SELECT * FROM runs ORDER BY id DESC LIMIT 60")
@@ -141,6 +184,8 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             "products_behind": sum(1 for p in prods if p.behind),
             "devices_behind": sum(len(p.behind) for p in prods),
             "checks_failed": sum(1 for p in prods if p.row["error"]),
+            "files_kept": db.one("SELECT COUNT(*) AS n FROM files")["n"],
+            "file_fetches_failed": sum(1 for p in prods if p.row["file_error"]),
         }
 
     metrics.mount(
