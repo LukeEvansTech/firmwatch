@@ -5,7 +5,7 @@ alerts when a device falls behind. `README.md` covers what it does and how to ru
 holds what the code does not say.
 
 - Pipeline: `firmwatch/sweep.py` `run()` (every product's latest version, every device's
-  installed version, then alerts). Vendor page readers: `sources.py`. Version comparison:
+  installed version, the files of new versions, then alerts). Vendor page readers: `sources.py`. Version comparison:
   `versions.py`. Installed versions from Prometheus: `installed.py`. Where a device stands:
   `status.py`, the one place pages, alerts and metrics read it from. Products and their form
   writes: `db.py`. Pages: `web.py` and `templates/`. The scheduler, storage helpers, mail,
@@ -19,9 +19,15 @@ holds what the code does not say.
 
 ## Review rules
 
-- **This app watches; it never updates.** It reads version numbers from vendor pages and
-  Prometheus only. Never download, store, run or flash a firmware file, and never contact or
-  sign in to a device: installed versions come from the fleet exporters' series.
+- **This app watches and keeps files; it never updates.** It reads version numbers from vendor
+  pages and Prometheus, and keeps every version's firmware file (`files.py`), fetched from the
+  vendor or uploaded by hand, because vendors gate or pull old files. Never run, unpack or
+  flash a file, and never contact or sign in to a device: installed versions come from the
+  fleet exporters' series.
+- **Files are kept, never replaced or pruned.** A file is recorded only once it is whole on
+  disk; a fetch cut short leaves nothing. A removed product's files stay. Names pass
+  `files.safe_name`, so a vendor's or an upload's name cannot leave its folder. A fetched file
+  comes only from a public address (`net.open_public`).
 - **Mark alerted only after the send succeeded.** `products.alerted` moves after
   `notify.send` returned `sent` (or, with no alert channel, after the mail went).
 - **A failed read is not an empty one.** A failed check keeps the last good latest version and

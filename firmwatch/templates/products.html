@@ -28,6 +28,11 @@
   </select></label
 >
 <label class="field"
+  >File<input class="input" name="file" value="{{ p['file'] }}" /><span class="help"
+    >Where each version's file is fetched from: an address with {version} in it, or a regular expression matching the file's link on the vendor page ({version} stands for the version). Leave empty to upload files by hand.{% if p['file_error'] %} Last fetch failed: {{ p['file_error'] }}.{% endif %}</span
+  ></label
+>
+<label class="field"
   >Installed versions query<textarea class="input" name="query" rows="2">{{ p['query'] }}</textarea><span class="help"
     >A Prometheus query returning one series per device. Leave empty to type the version below.</span
   ></label
@@ -59,7 +64,7 @@
 <section class="panel" id="add">
   <header><h2>Add a product</h2></header>
   <form class="pad" method="post" action="/products">
-    {{ fields({"name": "", "reader": "none", "url": "", "component": "", "pattern": "", "scheme": "dotted", "query": "", "device_label": "", "version_label": "", "installed": ""}, readers, schemes) }}
+    {{ fields({"name": "", "reader": "none", "url": "", "component": "", "pattern": "", "scheme": "dotted", "query": "", "device_label": "", "version_label": "", "installed": "", "file": ""}, readers, schemes) }}
     <div class="row"><button class="btn" type="submit">Add product</button></div>
   </form>
 </section>

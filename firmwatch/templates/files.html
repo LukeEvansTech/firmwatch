@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% from "_macros.html" import source %}
+{% block title %}Files{% endblock %}
+{% macro listing(rows, label, named=false) %}
+<div class="scroll" tabindex="0" role="region" aria-label="Files kept for {{ label }}">
+  <table>
+    <thead><tr>{% if named %}<th>Product</th>{% endif %}<th>Version</th><th>File</th><th>Size</th><th>Kept</th><th>From</th></tr></thead>
+    <tbody>
+      {% for f in rows %}
+      <tr>
+        {% if named %}<td>{{ f["product"] }}</td>{% endif %}
+        <td class="num" data-label="Version">{{ f["version"] }}</td>
+        <td data-label="File"><a href="/files/{{ f['id'] }}/{{ f['name'] | urlencode }}" download>{{ f["name"] }}</a></td>
+        <td class="num" data-label="Size">{{ "%.1f MB" | format(f["size"] / 1048576) }}</td>
+        <td data-label="Kept">{{ f["saved"] | ago }}</td>
+        <td data-label="From">{{ "Uploaded" if f["origin"] == "upload" else "Vendor" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endmacro %}
+{% block main %}
+<h1>Files</h1>
+<p class="muted">Every version's file is kept. Files are only stored here: nothing runs or flashes them.</p>
+{% for p in products %}
+{% set rows = kept.get(p["id"], []) %}
+<section class="panel" id="p{{ p['id'] }}">
+  <header><h2>{{ p["name"] }}</h2></header>
+  <div class="pad">
+    <dl class="facts">
+      <dt>Latest</dt>
+      <dd class="num">{{ p["latest"] or "Not known" }}</dd>
+      <dt>Fetched</dt>
+      <dd>
+        {% if not p["file"] %}By hand: upload it below{% elif p["file_error"] %}Failed: {{ p["file_error"] }}. Upload it below{% else %}From the vendor at each new version{% endif %}
+      </dd>
+      <dt>Source</dt>
+      <dd>{{ source(p) if p["url"] else "None" }}</dd>
+    </dl>
+  </div>
+  {% if rows %}{{ listing(rows, p["name"]) }}{% endif %}
+  <form class="pad" method="post" action="/products/{{ p['id'] }}/files" enctype="multipart/form-data">
+    <label class="field">Version<input class="input" name="version" value="{{ p['latest'] or '' }}" required maxlength="60" /></label>
+    <label class="field">File<input class="input" name="file" type="file" required /></label>
+    <div class="row"><button class="btn" type="submit">Upload</button></div>
+  </form>
+</section>
+{% endfor %}
+{% if kept.get(None) %}
+<section class="panel">
+  <header><h2>Removed products</h2></header>
+  {{ listing(kept.get(None), "removed products", true) }}
+</section>
+{% endif %}
+{% endblock %}

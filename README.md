@@ -14,20 +14,24 @@ Once a day, for each product:
    any page searched with a pattern (Solidigm and Intel SSD pages).
 2. **Installed version**, from a Prometheus query returning one series per device (the fleet
    exporters already publish firmware as labels), or a version typed on the product's form.
-3. **Alert** once per new version per product, when a device may need it: one Pushover alert
+3. **File**, kept for every version: fetched from the vendor when the product says where (an
+   address with `{version}` in it, or a pattern picking the file's link off the vendor page),
+   or uploaded by hand on the Files page when the vendor gates its downloads. Files are stored,
+   never run or flashed, and can be downloaded from the Files page.
+4. **Alert** once per new version per product, when a device may need it: one Pushover alert
    per product and one mail per check.
 
 A product can also be set to "Not read" when its vendor shows versions only behind a sign-in or
 a script: it is listed with its link and never alerts.
 
 Pages: **Updates** (what is behind, newest release first), **Devices** (every device against
-its product's latest), **Products** (one form per product), **Runs**.
+its product's latest), **Products** (one form per product), **Files** (every version kept, with uploads), **Runs**.
 
 ## Settings
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `FIRMWATCH_DATA` | `./data` | Where the database lives |
+| `FIRMWATCH_DATA` | `./data` | Where the database and the kept files live |
 | `FIRMWATCH_SCHEDULE` | `0 6 * * *` | When the daily check runs (cron) |
 | `FIRMWATCH_TZ` | `Europe/London` | Time zone of the schedule |
 | `FIRMWATCH_PROMETHEUS_URL` | none | Prometheus to read installed versions from |

@@ -342,3 +342,154 @@ def test_a_fresh_start_with_no_products_runs_no_check(env, monkeypatch):
 class _NoThread:  # pylint: disable=too-few-public-methods
     def start(self):
         pass
+
+
+class FakeFile:
+    """A vendor's file as ``net.open_public`` hands it back."""
+
+    def __init__(self, url, body, disposition=""):
+        self.url, self.body, self.headers = url, body, {"Content-Disposition": disposition}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def geturl(self):
+        return self.url
+
+    def read(self, n):
+        chunk, self.body = self.body[:n], self.body[n:]
+        return chunk
+
+
+@pytest.fixture
+def vendor(monkeypatch):
+    """Files by address; a missing one fails as a vendor's 404 would."""
+    served, asked = {}, []
+
+    def open_public(url, referer="", timeout=30):  # pylint: disable=unused-argument
+        asked.append(url)
+        if url not in served:
+            raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+        return FakeFile(url, *served[url])
+
+    monkeypatch.setattr(sweep.files.net, "open_public", open_public)
+    return served, asked
+
+
+def test_a_new_version_s_file_is_kept_once_and_every_version_stays(env, vendor):
+    s, db, state = env
+    served, asked = vendor
+    store.add(
+        db,
+        product(
+            name="Router",
+            reader="mikrotik",
+            url="https://vendor.example/feed",
+            file="https://dl.vendor.example/{version}/fw-{version}.npk",
+        ),
+    )
+    served["https://dl.vendor.example/7.1/fw-7.1.npk"] = (b"one",)
+    served["https://dl.vendor.example/7.2/fw-7.2.npk"] = (b"two" * 500_000,)
+    state["latest"]["Router"] = "7.1"
+    sweep.run(db, s)
+    sweep.run(db, s)  # already kept: not fetched again
+    state["latest"]["Router"] = "7.2"
+    sweep.run(db, s)
+    kept = db.all("SELECT * FROM files ORDER BY version")
+    assert [(f["version"], f["name"], f["size"]) for f in kept] == [
+        ("7.1", "fw-7.1.npk", 3),
+        ("7.2", "fw-7.2.npk", 1_500_000),
+    ]
+    assert len(asked) == 2
+    assert sweep.files.path(s.common.db_path.parent, kept[1]).read_bytes() == b"two" * 500_000
+
+
+def test_a_file_pattern_picks_the_link_off_the_vendor_page(env, vendor, monkeypatch):
+    s, db, state = env
+    served, _ = vendor
+    page = (
+        '<a href="/fw/drive_e2mu300.zip">old</a>'
+        '<a href="/fw/drive_e2mu400.zip?x=1&amp;y=2">new</a>'
+    )
+    monkeypatch.setattr(sweep.files.sources, "fetch", lambda url: page)
+    store.add(
+        db,
+        product(
+            name="Drive",
+            reader="pattern",
+            pattern=r"E2MU\d+",
+            url="https://vendor.example/fw/",
+            file="drive_{version}",
+        ),
+    )
+    served["https://vendor.example/fw/drive_e2mu400.zip?x=1&y=2"] = (
+        b"zip",
+        "attachment; filename*=UTF-8''drive%20E2MU400.zip",
+    )
+    state["latest"]["Drive"] = "E2MU400"
+    sweep.run(db, s)
+    [f] = db.all("SELECT * FROM files")
+    assert (f["version"], f["name"]) == ("E2MU400", "drive_E2MU400.zip")
+
+
+def test_a_failed_fetch_keeps_nothing_shows_why_and_is_tried_again(env, vendor):
+    s, db, state = env
+    served, asked = vendor
+    pid = store.add(
+        db,
+        product(
+            name="Router",
+            reader="mikrotik",
+            url="https://vendor.example/feed",
+            file="https://dl.vendor.example/{version}.npk",
+        ),
+    )
+    state["latest"]["Router"] = "7.1"
+    run_id = sweep.run(db, s)
+    assert db.one("SELECT file_error FROM products WHERE id = ?", pid)["file_error"] == "HTTP 404"
+    assert "Files: check failed" in " ".join(sweep.coverage(db, run_id))
+    assert not list((s.common.db_path.parent / "files").glob("**/*.part"))
+    served["https://dl.vendor.example/7.1.npk"] = (b"fw",)
+    sweep.run(db, s)
+    assert len(asked) == 2
+    assert db.one("SELECT file_error FROM products WHERE id = ?", pid)["file_error"] is None
+    assert db.one("SELECT COUNT(*) AS n FROM files")["n"] == 1
+
+
+def test_upload_download_and_a_name_that_cannot_leave_its_folder(env, monkeypatch):
+    s, db, _ = env
+    monkeypatch.setattr(sweep, "run", lambda *a, **k: None)
+    client = TestClient(create_app(s, db), base_url=BASE)
+    pid = store.add(db, product(name="Board", reader="none"))
+    sent = client.post(
+        f"/products/{pid}/files",
+        data={"version": "2.8a"},
+        files={"file": ("../../etc/BIOS 2.8a.zip", b"bios", "application/zip")},
+        follow_redirects=False,
+    )
+    assert sent.status_code == 303
+    [f] = db.all("SELECT * FROM files")
+    assert (f["name"], f["origin"], f["version"]) == ("BIOS_2.8a.zip", "upload", "2.8a")
+    assert "BIOS_2.8a.zip" in client.get("/files").text
+    got = client.get(f"/files/{f['id']}/{f['name']}")
+    assert got.content == b"bios" and "attachment" in got.headers["content-disposition"]
+    assert client.get(f"/files/{f['id']}/other.zip").status_code == 404
+    assert client.post(f"/products/{pid}/files", data={"version": ""}).status_code == 400
+    store.remove(db, pid, 1)
+    assert "Removed products" in client.get("/files").text  # every version is kept
+
+
+@pytest.mark.parametrize(
+    "file",
+    [
+        "https://user:pw@dl.example/{version}.bin",  # a credential in the address
+        "fw_(unclosed",  # not a regular expression
+    ],
+)
+def test_a_file_setting_that_cannot_work_is_refused(env, file):
+    _, db, _ = env
+    with pytest.raises(store.Refused):
+        store.add(db, product(name="X", reader="mikrotik", url="https://v.example/", file=file))

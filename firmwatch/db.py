@@ -14,7 +14,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fieldkit import runs
-from fieldkit.db import DB
+from fieldkit.db import DB, add_column
 
 from . import versions
 
@@ -38,6 +38,7 @@ FIELDS = (
     "device_label",
     "version_label",
     "installed",
+    "file",
 )
 
 SCHEMA = runs.SCHEMA + """
@@ -68,7 +69,26 @@ CREATE TABLE IF NOT EXISTS devices (
     installed TEXT NOT NULL,
     PRIMARY KEY (product_id, device)
 );
+-- Kept firmware files. A removed product's files stay, under the name it had.
+CREATE TABLE IF NOT EXISTS files (
+    id INTEGER PRIMARY KEY,
+    product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+    product TEXT NOT NULL,
+    version TEXT NOT NULL,
+    name TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    sha256 TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    saved TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS files_product ON files (product_id, version);
 """
+
+
+def migrate(c: sqlite3.Connection) -> None:
+    # Added in 0.2.0: where a product's file is fetched from, and why the last fetch failed.
+    add_column(c, "products", "file", "TEXT NOT NULL DEFAULT ''")
+    add_column(c, "products", "file_error", "TEXT")
 
 _LABEL = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
@@ -82,7 +102,7 @@ class Stale(Exception):
 
 
 def open_db(path: Path) -> DB:
-    db = DB(path, SCHEMA)
+    db = DB(path, SCHEMA, migrate)
     with runs.only(db):  # marks a sweep a restart cut off, unless one is alive right now
         pass
     return db
@@ -115,6 +135,18 @@ def check(p: dict) -> None:
             re.compile(p["pattern"])
         except re.error as e:
             raise Refused(f"The pattern is not a valid regular expression ({e.msg}).") from e
+    rule = p.get("file", "")
+    if rule.startswith(("http://", "https://")):
+        u = urlsplit(rule)
+        if not u.hostname or u.username or u.password:
+            raise Refused("The file address must name a host and carry no user or password.")
+    elif rule:
+        if not p["url"]:
+            raise Refused("A file pattern picks a link off the vendor page: give the page.")
+        try:
+            re.compile(rule.replace("{version}", "x"))
+        except re.error as e:
+            raise Refused(f"The file pattern is not a valid regular expression ({e.msg}).") from e
     if p["query"]:
         if not (_LABEL.fullmatch(p["device_label"]) and _LABEL.fullmatch(p["version_label"])):
             raise Refused("A query needs the labels naming the device and the version.")
@@ -158,6 +190,8 @@ def change(db: DB, product_id: int, rev: int, sent: dict) -> None:
         if {"query", "device_label", "version_label"} & set(changed):
             c.execute("DELETE FROM devices WHERE product_id = ?", (product_id,))
             sets += ", devices_read = NULL, devices_error = NULL"
+        if "file" in changed:
+            sets += ", file_error = NULL"
         try:
             c.execute(
                 f"UPDATE products SET {sets}, rev = rev + 1 WHERE id = ? AND rev = ?",

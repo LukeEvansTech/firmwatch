@@ -20,7 +20,7 @@ from fieldkit import design, mail, net, notify, runs
 from fieldkit.db import DB
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from . import installed, sources, status, versions
+from . import files, installed, sources, status, versions
 from .config import Settings
 
 log = logging.getLogger(__name__)
@@ -29,12 +29,13 @@ ENV = Environment(
     autoescape=select_autoescape(["html"]),
 )
 INSTALLED = "Installed versions"
+FILES = "Files"
 # A check counts only when it read a latest version and none of its alerts failed: installed
 # versions alone are not a check of the vendors.
 DELIVERED = (
     runs.DELIVERED
     + " AND alerts NOT LIKE 'failed%' AND EXISTS (SELECT 1 FROM run_sources s"
-    + f" WHERE s.run_id = runs.id AND s.count IS NOT NULL AND s.name != '{INSTALLED}')"
+    + f" WHERE s.run_id = runs.id AND s.count IS NOT NULL AND s.name NOT IN ('{INSTALLED}', '{FILES}'))"
 )
 
 
@@ -59,9 +60,10 @@ def coverage(db: DB, run_id: int) -> list[str]:
     for r in db.all("SELECT * FROM run_sources WHERE run_id = ? ORDER BY name", run_id):
         if r["count"] is None:
             lines.append(f"{r['name']}: check failed ({r['error']})")
-        elif r["name"] == INSTALLED:
+        elif r["name"] in (INSTALLED, FILES):
+            unit = "devices" if r["name"] == INSTALLED else "files saved"
             lines.append(
-                f"{INSTALLED}: {r['count']} devices" + (f", {r['error']}" if r["error"] else "")
+                f"{r['name']}: {r['count']} {unit}" + (f", {r['error']}" if r["error"] else "")
             )
         else:
             lines.append(f"{r['name']}: read")
@@ -82,6 +84,7 @@ def _run(db: DB, s: Settings, trigger: str, notify_on: bool) -> int:
             if p["reader"] != "none":
                 _latest(db, run_id, p)
         _installed(db, s, run_id, [p for p in rows if p["query"]])
+        _files(db, s, run_id)
         result = deliver(db, s, run_id, _due(db)) if notify_on else "off"
         runs.finish(db, run_id, alerts=result)
     except Exception as e:  # pylint: disable=broad-exception-caught
@@ -166,6 +169,42 @@ def _installed(db: DB, s: Settings, run_id: int, rows) -> None:
         )
 
 
+def _files(db: DB, s: Settings, run_id: int) -> None:
+    """Fetch the file of each product's latest version that has none kept yet. A failed fetch
+    is tried again at the next check; the reason shows on the product."""
+    rows = db.all(
+        "SELECT * FROM products p WHERE file != '' AND latest IS NOT NULL AND error IS NULL"
+        " AND NOT EXISTS (SELECT 1 FROM files f WHERE f.product_id = p.id AND f.version = p.latest)"
+    )
+    if not rows:
+        return
+    started, saved, failed = time.monotonic(), 0, []
+    for p in rows:
+        try:
+            files.fetch(db, s.common.db_path.parent, p, p["latest"])
+            why = None
+            saved += 1
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            why = reason(e)
+            failed.append(p["name"])
+        db.run(
+            "UPDATE products SET file_error = ? WHERE id = ? AND rev = ?", why, p["id"], p["rev"]
+        )
+    error = f"not saved for {', '.join(failed)}" if failed else None
+    if failed and not saved:
+        runs.source(db, run_id, FILES, error=error, seconds=time.monotonic() - started)
+    else:
+        runs.source(
+            db,
+            run_id,
+            FILES,
+            count=saved,
+            error=error,
+            seconds=time.monotonic() - started,
+            partial=bool(failed),
+        )
+
+
 def _due(db: DB) -> list[status.Product]:
     """Products whose latest version moved since it was last handled and a device may need it.
     A first good read, or a move every device is already on, is handled without an alert."""
@@ -207,6 +246,10 @@ def deliver(db: DB, s: Settings, run_id: int, due: list[status.Product]) -> str:
             facts.append(f"{len(prod.behind)} behind, oldest {oldest}")
         else:
             facts.append("installed version unknown")
+        kept = db.one(
+            "SELECT 1 FROM files WHERE product_id = ? AND version = ?", p["id"], p["latest"]
+        )
+        facts.append("file kept" if kept else "no file kept")
         title, body, button = notify.compose("New firmware", p["name"], facts, "release")
         pushed = notify.send(c.apprise_urls, title, body, p["url"], button)
         results.append(pushed)
