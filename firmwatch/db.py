@@ -23,6 +23,7 @@ READERS = {
     "supermicro": "Supermicro download centre",
     "apc": "Schneider document page",
     "truenas": "TrueNAS train manifest",
+    "truenas-next": "TrueNAS next major version (train list)",
     "pattern": "Page searched with a pattern",
     "none": "Not read (check by hand)",
 }

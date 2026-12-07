@@ -33,6 +33,12 @@ FIX = Path(__file__).parent / "fixtures"
         ("hotfix", "26.7.10", "26.7.6_3", True),
         ("hotfix", "26.7.6", "26.7.6_1", False),
         ("hotfix", "undefined", "26.7.6", None),
+        ("release", "27.0.0-RC.1", "27.0.0-BETA.1", True),
+        ("release", "27.0.0", "27.0.0-RC.1", True),  # the final release beats its candidates
+        ("release", "27.0.0-RC.1", "25.10.8", True),
+        ("release", "25.10.8", "25.10.7", True),
+        ("release", "25.10-RC.1", "25.10.0", False),
+        ("release", "undefined", "25.10.8", None),
         ("dotted", "2.8a", "2.8", None),
         ("dotted", "S107", "1.0", None),
         ("dotted", "", "1.0", None),
@@ -80,3 +86,29 @@ def test_ssd_pages_by_the_products_pattern():
     assert sources.pattern(read("intel-optane.html"), r"E20\d{5}", "prefixed") == "E2010650"
     with pytest.raises(ValueError):
         sources.pattern(read("intel-optane.html"), r"ZZZ\d+", "prefixed")
+
+
+def test_truenas_next_picks_the_newest_train_that_is_not_a_nightly(monkeypatch):
+    asked = []
+
+    def fetch(url):
+        asked.append(url)
+        return (FIX / "truenas-27-rc-releases.json").read_text()
+
+    monkeypatch.setattr(sources, "fetch", fetch)
+    raw = (FIX / "truenas-trains-v2.json").read_text()  # saved 2026-12-07
+    url = "https://update.sys.truenas.net/scale/trains_v2.json"
+    assert sources.truenas_next(raw, url) == "27.0.0-RC.1"
+    assert asked == ["https://update.sys.truenas.net/scale/TrueNAS-27-RC/releases.json"]
+
+
+def test_truenas_next_prefers_the_stable_train_once_the_version_ships(monkeypatch):
+    monkeypatch.setattr(
+        sources, "fetch", lambda url: '{"27.0.0": {}}' if "/TrueNAS-27/" in url else ""
+    )
+    raw = """{"trains": {
+        "TrueNAS-27-RC": {"description": "TrueNAS 27 RC"},
+        "TrueNAS-27": {"description": "TrueNAS 27"},
+        "TrueNAS-28-Nightlies": {"description": "TrueNAS 28 Nightlies [developer only]"}},
+      "trains_redirection": {}}"""
+    assert sources.truenas_next(raw, "https://u.example/scale/trains_v2.json") == "27.0.0"

@@ -10,7 +10,8 @@ Once a day, for each product:
 
 1. **Latest version**, from the vendor's own page or feed, fetched plainly with the app's named
    user agent: the RouterOS feed, Supermicro's download centre (the version is in the firmware
-   filename), Schneider's document pages for APC network cards, the TrueNAS train manifest, or
+   filename), Schneider's document pages for APC network cards, the TrueNAS train manifest (or, for the next major version, the newest
+   train that is not a nightly, release candidates included), or
    any page searched with a pattern (Solidigm and Intel SSD pages).
 2. **Installed version**, from a Prometheus query returning one series per device (the fleet
    exporters already publish firmware as labels), or a version typed on the product's form.

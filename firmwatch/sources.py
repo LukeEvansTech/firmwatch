@@ -76,6 +76,34 @@ def truenas(raw: str) -> str:
     return version
 
 
+def truenas_next(raw: str, url: str) -> str:
+    """``trains_v2.json``: the newest train that is not a nightly, then the last release in its
+    ``releases.json``. Today that is a release candidate of the next major version; once that
+    version ships, its stable train takes over, and then the one after it."""
+    try:
+        listed = json.loads(raw)
+        trains, moved = listed["trains"], listed.get("trains_redirection") or {}
+    except (ValueError, KeyError, TypeError) as e:
+        raise ValueError("the train list is not the JSON expected") from e
+    ranked = []
+    for name, info in trains.items():
+        about = str((info or {}).get("description", ""))
+        m = re.search(r"\b(\d{2})(?:\.(\d{1,2}))?\b", about)
+        if not m or name in moved or "nightl" in (name + about).lower():
+            continue
+        stable = not re.search(r"(?i)\b(beta|rc)\b|-(beta|rc)$", f"{name} {about}")
+        ranked.append(((int(m.group(1)), int(m.group(2) or 0)), stable, name))
+    if not ranked:
+        raise ValueError("no release train in the train list")
+    train = max(ranked)[2]
+    base = url.rsplit("/", 1)[0]
+    try:
+        releases = json.loads(fetch(f"{base}/{train}/releases.json"))
+        return str(list(releases)[-1])
+    except (ValueError, IndexError, TypeError) as e:
+        raise ValueError(f"no release listed for {train}") from e
+
+
 def read(product) -> str:
     """The latest version for one product row, by its reader."""
     raw = fetch(product["url"])
@@ -84,6 +112,8 @@ def read(product) -> str:
         return supermicro(raw, product["component"])
     if kind == "pattern":
         return pattern(raw, product["pattern"], product["scheme"])
+    if kind == "truenas-next":
+        return truenas_next(raw, product["url"])
     return {"mikrotik": mikrotik, "apc": apc, "truenas": truenas}[kind](raw)
 
 
