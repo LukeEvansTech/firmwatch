@@ -480,6 +480,10 @@ def test_upload_download_and_a_name_that_cannot_leave_its_folder(env, monkeypatc
     assert client.post(f"/products/{pid}/files", data={"version": ""}).status_code == 400
     store.remove(db, pid, 1)
     assert "Removed products" in client.get("/files").text  # every version is kept
+    kept = sweep.files.path(s.common.db_path.parent, f)
+    assert client.post(f"/files/{f['id']}/delete", follow_redirects=False).status_code == 303
+    assert not kept.exists() and not kept.parent.exists() and not db.all("SELECT * FROM files")
+    assert client.post(f"/files/{f['id']}/delete").status_code == 404
 
 
 @pytest.mark.parametrize(

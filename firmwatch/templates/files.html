@@ -4,7 +4,7 @@
 {% macro listing(rows, label, named=false) %}
 <div class="scroll" tabindex="0" role="region" aria-label="Files kept for {{ label }}">
   <table>
-    <thead><tr>{% if named %}<th>Product</th>{% endif %}<th>Version</th><th>File</th><th>Size</th><th>Kept</th><th>From</th></tr></thead>
+    <thead><tr>{% if named %}<th>Product</th>{% endif %}<th>Version</th><th>File</th><th>Size</th><th>Kept</th><th>From</th><th>Delete</th></tr></thead>
     <tbody>
       {% for f in rows %}
       <tr>
@@ -14,6 +14,14 @@
         <td class="num" data-label="Size">{{ "%.1f MB" | format(f["size"] / 1048576) }}</td>
         <td data-label="Kept">{{ f["saved"] | ago }}</td>
         <td data-label="From">{{ "Uploaded" if f["origin"] == "upload" else "Vendor" }}</td>
+        <td data-label="Delete">
+          <details>
+            <summary>Delete…</summary>
+            <form method="post" action="/files/{{ f['id'] }}/delete">
+              <button class="btn" type="submit">Delete {{ f["name"] }} for good</button>
+            </form>
+          </details>
+        </td>
       </tr>
       {% endfor %}
     </tbody>
@@ -22,7 +30,7 @@
 {% endmacro %}
 {% block main %}
 <h1>Files</h1>
-<p class="muted">Every version's file is kept. Files are only stored here: nothing runs or flashes them.</p>
+<p class="muted">Every version's file is kept until you delete it. Files are only stored here: nothing runs or flashes them. A deleted vendor file of the latest version is fetched again at the next check.</p>
 {% for p in products %}
 {% set rows = kept.get(p["id"], []) %}
 <section class="panel" id="p{{ p['id'] }}">
