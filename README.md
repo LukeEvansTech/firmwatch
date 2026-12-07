@@ -28,7 +28,8 @@ A product can also be set to "Not read" when its vendor shows versions only behi
 a script: it is listed with its link and never alerts.
 
 Pages: **Updates** (what is behind, newest release first; a release can be skipped on one
-device with a reason, until a newer one comes), **Devices** (every device against
+device with a reason, until a newer one comes; one row per device, by host; a version can be set
+by hand while a source lags behind a flash), **Devices** (every device against
 its product's latest), **Products** (one form per product), **Files** (every version kept, with uploads), **Runs**.
 
 ## Settings

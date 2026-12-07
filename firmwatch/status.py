@@ -45,6 +45,16 @@ class Device:
     installed: str
     state: str
     skip: str = ""  # why this device is not getting the latest version, when a person said so
+    by_hand: str = ""  # why the installed version was set by hand over what the source reads
+    reads: str = ""  # what the source reads, when the installed version was set by hand
+
+    @property
+    def host(self) -> str:
+        return self.name.split(" ", 1)[0]
+
+    @property
+    def part(self) -> str:
+        return self.name.split(" ", 1)[1] if " " in self.name else ""
 
 
 @dataclass
@@ -88,13 +98,25 @@ def product(db: DB, row) -> Product:
             row["latest"] or "",
         )
     }
+    fixed = {
+        r["device"]: r
+        for r in db.all(
+            "SELECT device, reads, installed, reason FROM corrections WHERE product_id = ?",
+            row["id"],
+        )
+    }
     found = []
     for n, v in pairs:
-        s = _device(row, v, stale)
-        if s == "behind" and n in skips:
-            found.append(Device(n, v, "skipped", skips[n]))
+        c = fixed.get(n)
+        if c is not None and c["reads"] == v:  # lapses once the source reads anything else
+            s = _device(row, c["installed"], stale)
+            d = Device(n, c["installed"], s, by_hand=c["reason"], reads=v)
         else:
-            found.append(Device(n, v, s))
+            d = Device(n, v, _device(row, v, stale))
+            s = d.state
+        if s == "behind" and n in skips:
+            d.state, d.skip = "skipped", skips[n]
+        found.append(d)
     return Product(row, found)
 
 
@@ -106,6 +128,10 @@ def _device(row, installed: str, stale: bool) -> str:
 
 def skipped(prods: list[Product]) -> list[tuple[Product, Device]]:
     return [(p, d) for p in prods for d in p.devices if d.state == "skipped"]
+
+
+def by_hand(prods: list[Product]) -> list[tuple[Product, Device]]:
+    return [(p, d) for p in prods for d in p.devices if d.by_hand]
 
 
 def products(db: DB) -> list[Product]:

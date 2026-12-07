@@ -573,3 +573,28 @@ def test_an_exporter_placeholder_is_not_an_installed_version(monkeypatch):
     monkeypatch.setattr(sweep.installed.net, "request", lambda *a, **k: Answer())
     with pytest.raises(ValueError, match="set to a version"):
         sweep.installed.read("http://prometheus.example.test", "q", "fw", "v")
+
+
+def test_a_version_set_by_hand_holds_only_while_the_source_reads_the_old_one(env, monkeypatch):
+    s, db, state = env
+    pid = bmc(db)
+    state["latest"]["Board X BMC"] = "1.1"
+    state["installed"]["fw_info"] = {"host-a disk0": "1.0"}
+    check = sweep.run
+    check(db, s)
+    monkeypatch.setattr(sweep, "run", lambda *a, **k: None)
+    client = TestClient(create_app(s, db), base_url=BASE)
+    page = client.get("/").text
+    assert "host-a" in page and "disk0" in page and "Already on 1.1" in page
+    form = {"device": "host-a disk0", "reads": "1.0", "installed": "1.1"}
+    assert client.post(f"/products/{pid}/installed", data=form | {"reason": ""}).status_code == 400
+    client.post(f"/products/{pid}/installed", data=form | {"reason": "flashed live, log 12"})
+    [d] = status.products(db)[0].devices
+    assert (d.host, d.part, d.installed, d.state) == ("host-a", "disk0", "1.1", "current")
+    assert "flashed live, log 12" in client.get("/").text
+    state["installed"]["fw_info"] = {"host-a disk0": "1.0.5"}  # the source moved: trust it again
+    check(db, s)
+    [d] = status.products(db)[0].devices
+    assert (d.installed, d.state, d.by_hand) == ("1.0.5", "behind", "")
+    client.post(f"/products/{pid}/installed/undo", data={"device": "host-a disk0"})
+    assert not db.all("SELECT * FROM corrections")
