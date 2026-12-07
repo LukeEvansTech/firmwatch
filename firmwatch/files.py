@@ -28,6 +28,12 @@ LIMIT = 8 * 1024**3  # a TrueNAS update is 2 GB; nothing a vendor publishes for 
 CHUNK = 1 << 20
 _UNSAFE = re.compile(r"[^A-Za-z0-9._+-]+")
 _HREF = re.compile(r"""href\s*=\s*["']([^"']+)["']""", re.I)
+_SUPERMICRO_ITEM = re.compile(
+    r"File Name:\s*</dt>\s*<dd[^>]*>([^<]+\.zip)</dd>"
+    r"(?:(?!File Name:).)*?"
+    r"downloadFirmware\(\s*['\"]firmware['\"]\s*,\s*['\"](\d+)['\"]\s*\)",
+    re.I | re.S,
+)
 
 
 def root(data: Path) -> Path:
@@ -55,10 +61,16 @@ def link(p, version: str) -> str:
     if is_address(rule):
         return rule.replace("{version}", version)
     wanted = re.compile(rule.replace("{version}", re.escape(version)), re.I)
-    for href in _HREF.findall(sources.fetch(p["url"])):
+    raw = sources.fetch(p["url"])
+    for href in _HREF.findall(raw):
         url = urljoin(p["url"], html.unescape(href))
         if wanted.search(url):
             return url
+    if p["reader"] == "supermicro":
+        for item in _SUPERMICRO_ITEM.finditer(raw):
+            name, item_id = item.groups()
+            if wanted.search(html.unescape(name)):
+                return urljoin(p["url"], f"/support/resources/getfile.php?SoftwareItemID={item_id}")
     raise ValueError("no link on the vendor page matches the file pattern")
 
 

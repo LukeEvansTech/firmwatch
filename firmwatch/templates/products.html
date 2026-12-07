@@ -29,7 +29,7 @@
 >
 <label class="field"
   >File<input class="input" name="file" value="{{ p['file'] }}" /><span class="help"
-    >Where each version's file is fetched from: an address with {version} in it, or a regular expression matching the file's link on the vendor page ({version} stands for the version). Leave empty to upload files by hand.{% if p['file_error'] %} Last fetch failed: {{ p['file_error'] }}.{% endif %}</span
+    >Where each version's file is fetched from: an address with {version} in it, or a regular expression matching the file's link on the vendor page ({version} stands for the version). For Supermicro, match its filename instead, for example BMC_.*{version}. Leave empty to upload files by hand.{% if p['file_error'] %} Last fetch failed: {{ p['file_error'] }}.{% endif %}</span
   ></label
 >
 <label class="field"
