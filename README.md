@@ -26,7 +26,8 @@ Once a day, for each product:
 A product can also be set to "Not read" when its vendor shows versions only behind a sign-in or
 a script: it is listed with its link and never alerts.
 
-Pages: **Updates** (what is behind, newest release first), **Devices** (every device against
+Pages: **Updates** (what is behind, newest release first; a release can be skipped on one
+device with a reason, until a newer one comes), **Devices** (every device against
 its product's latest), **Products** (one form per product), **Files** (every version kept, with uploads), **Runs**.
 
 ## Settings

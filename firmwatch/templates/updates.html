@@ -9,7 +9,7 @@
   <div class="scroll" tabindex="0" role="region" aria-label="Products behind">
     <table>
       <thead>
-        <tr><th>Product</th><th>Latest</th><th>Released or first seen</th><th>Devices behind</th><th>Source</th></tr>
+        <tr><th>Product</th><th>Latest</th><th>First seen</th><th>Devices behind</th><th>Source</th></tr>
       </thead>
       <tbody>
         {% for p in behind %}
@@ -18,7 +18,20 @@
           <td class="num" data-label="Latest">{{ p.row["latest"] }}</td>
           <td class="num" data-label="First seen">{{ (p.row["latest_since"] or "")[:10] }}</td>
           <td data-label="Devices behind">
-            {% for d in p.behind %}<span>{{ d.name or "Typed" }} <span class="num">{{ d.installed }}</span></span>{% if not loop.last %}<br />{% endif %}{% endfor %}
+            {% for d in p.behind %}
+            <div>
+              {{ d.name or "Typed" }} <span class="num">{{ d.installed }}</span>
+              <details>
+                <summary>Skip {{ p.row["latest"] }}…</summary>
+                <form method="post" action="/products/{{ p.row['id'] }}/skip">
+                  <input type="hidden" name="device" value="{{ d.name }}" />
+                  <input type="hidden" name="version" value="{{ p.row['latest'] }}" />
+                  <label class="field">Why<input class="input" name="reason" required maxlength="500" /></label>
+                  <button class="btn" type="submit">Skip this version</button>
+                </form>
+              </details>
+            </div>
+            {% endfor %}
           </td>
           <td data-label="Source">{{ source(p.row) }}</td>
         </tr>
@@ -33,4 +46,32 @@
   </div>
   {% endif %}
 </section>
+{% if skipped %}
+<section class="panel">
+  <header><h2>Skipped</h2></header>
+  <div class="scroll" tabindex="0" role="region" aria-label="Skipped versions">
+    <table>
+      <thead><tr><th>Product</th><th>Device</th><th>Installed</th><th>Skipped</th><th>Why</th><th>Undo</th></tr></thead>
+      <tbody>
+        {% for p, d in skipped %}
+        <tr>
+          <td><b>{{ p.row["name"] }}</b></td>
+          <td data-label="Device">{{ d.name or "Typed" }}</td>
+          <td class="num" data-label="Installed">{{ d.installed }}</td>
+          <td class="num" data-label="Skipped">{{ p.row["latest"] }}</td>
+          <td data-label="Why">{{ d.skip }}</td>
+          <td data-label="Undo">
+            <form method="post" action="/products/{{ p.row['id'] }}/unskip">
+              <input type="hidden" name="device" value="{{ d.name }}" />
+              <input type="hidden" name="version" value="{{ p.row['latest'] }}" />
+              <button class="btn" type="submit">Count it as behind again</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
 {% endblock %}

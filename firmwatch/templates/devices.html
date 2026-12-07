@@ -34,7 +34,7 @@
         <tr>
           <td>{{ d.name or "Typed on the product's form" }}</td>
           <td class="num" data-label="Installed">{{ d.installed }}</td>
-          <td data-label="State">{{ badge(states, d.state) }}</td>
+          <td data-label="State">{{ badge(states, d.state) }}{% if d.skip %} {{ d.skip }}{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>

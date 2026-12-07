@@ -82,6 +82,16 @@ CREATE TABLE IF NOT EXISTS files (
     saved TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS files_product ON files (product_id, version);
+-- A release a person chose not to install on one device, and why. It covers that version only:
+-- a newer release makes the device behind again.
+CREATE TABLE IF NOT EXISTS skips (
+    product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    device TEXT NOT NULL,
+    version TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    saved TEXT NOT NULL,
+    PRIMARY KEY (product_id, device, version)
+);
 """
 
 

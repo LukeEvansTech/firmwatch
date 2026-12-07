@@ -64,7 +64,48 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             key=lambda p: p.row["latest_since"] or "",
             reverse=True,
         )
-        return page(request, "updates.html", "updates", all_products=prods, behind=behind)
+        return page(
+            request,
+            "updates.html",
+            "updates",
+            all_products=prods,
+            behind=behind,
+            skipped=status.skipped(prods),
+        )
+
+    @app.post("/products/{product_id}/skip", dependencies=writes)
+    def skip(
+        request: Request,
+        product_id: int,
+        device: str = Form(""),
+        version: str = Form(...),
+        reason: str = Form(""),
+    ):
+        reason = reason.strip()
+        if not reason or len(reason) > 500:
+            return refused(request, "Say why this version is skipped.")
+        if db.one("SELECT 1 FROM products WHERE id = ?", product_id) is None:
+            return refused(request, STALE, 409)
+        db.run(
+            "INSERT OR REPLACE INTO skips (product_id, device, version, reason, saved)"
+            " VALUES (?, ?, ?, ?, ?)",
+            product_id,
+            device,
+            version,
+            reason,
+            runs.now(),
+        )
+        return RedirectResponse("/", status_code=303)
+
+    @app.post("/products/{product_id}/unskip", dependencies=writes)
+    def unskip(product_id: int, device: str = Form(""), version: str = Form(...)):
+        db.run(
+            "DELETE FROM skips WHERE product_id = ? AND device = ? AND version = ?",
+            product_id,
+            device,
+            version,
+        )
+        return RedirectResponse("/", status_code=303)
 
     @app.get("/devices", response_class=HTMLResponse)
     def devices(request: Request):

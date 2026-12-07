@@ -16,6 +16,7 @@ from . import versions
 # state -> (label, badge tone)
 STATES = {
     "behind": ("Behind", "bad"),
+    "skipped": ("Skipped", ""),
     "current": ("Up to date", "ok"),
     "unknown": ("Unknown", "warn"),
     "failed": ("Check failed", "bad"),
@@ -43,6 +44,7 @@ class Device:
     name: str  # empty for a version typed on the product's form
     installed: str
     state: str
+    skip: str = ""  # why this device is not getting the latest version, when a person said so
 
 
 @dataclass
@@ -62,7 +64,7 @@ class Product:
         if not self.devices:
             no_check = self.row["error"] or not self.row["latest"]
             return state(self.row, "") if no_check else "no-devices"
-        for s in ("failed", "unchecked", "behind", "unknown"):
+        for s in ("failed", "unchecked", "behind", "unknown", "skipped"):
             if any(d.state == s for d in self.devices):
                 return s
         return "current"
@@ -78,13 +80,32 @@ def product(db: DB, row) -> Product:
     else:
         pairs = [("", row["installed"])] if row["installed"] else []
     stale = bool(row["query"] and row["devices_error"])  # these devices are the last good read
-    return Product(row, [Device(n, v, _device(row, v, stale)) for n, v in pairs])
+    skips = {
+        r["device"]: r["reason"]
+        for r in db.all(
+            "SELECT device, reason FROM skips WHERE product_id = ? AND version = ?",
+            row["id"],
+            row["latest"] or "",
+        )
+    }
+    found = []
+    for n, v in pairs:
+        s = _device(row, v, stale)
+        if s == "behind" and n in skips:
+            found.append(Device(n, v, "skipped", skips[n]))
+        else:
+            found.append(Device(n, v, s))
+    return Product(row, found)
 
 
 def _device(row, installed: str, stale: bool) -> str:
     """A device from a failed installed read can still be behind, but never up to date."""
     s = state(row, installed)
     return "failed" if stale and s == "current" else s
+
+
+def skipped(prods: list[Product]) -> list[tuple[Product, Device]]:
+    return [(p, d) for p in prods for d in p.devices if d.state == "skipped"]
 
 
 def products(db: DB) -> list[Product]:
