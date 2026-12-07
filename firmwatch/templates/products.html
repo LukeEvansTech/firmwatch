@@ -24,7 +24,7 @@
 >
 <label class="field"
   >Version scheme<select class="input" name="scheme">
-    {% for key in schemes %}<option value="{{ key }}" {% if p['scheme'] == key %}selected{% endif %}>{{ {"dotted": "Dotted numbers (7.25.2)", "lettered": "Dotted with a letter (2.8a)", "prefixed": "Letters then a number (E2010650)", "hotfix": "Dotted with a hotfix (26.7.6_3)"}[key] }}</option>{% endfor %}
+    {% for key in schemes %}<option value="{{ key }}" {% if p['scheme'] == key %}selected{% endif %}>{{ {"dotted": "Dotted numbers (7.25.2)", "lettered": "Dotted with a letter (2.8a)", "prefixed": "Letters then a number (E2010650)", "hotfix": "Dotted with a hotfix (26.7.6_3)", "release": "Dotted with a beta or RC (27.0.0-RC.1)"}[key] }}</option>{% endfor %}
   </select></label
 >
 <label class="field"

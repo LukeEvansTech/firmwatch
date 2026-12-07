@@ -15,6 +15,8 @@ _DOTTED = re.compile(r"v?(\d+(?:\.\d+)*)")
 _LETTERED = re.compile(r"v?(\d+(?:\.\d+)*)([a-z]?)")
 _PREFIXED = re.compile(r"([A-Z0-9]*[A-Z])(\d+)")
 _HOTFIX = re.compile(r"(.+?)(?:_(\d+))?")
+_RELEASE = re.compile(r"(.+?)(?:-(alpha|beta|rc)\.?(\d+)?)?")
+_STAGES = {"alpha": 0, "beta": 1, "rc": 2, None: 3}
 
 
 def dotted(v: str) -> Key | None:
@@ -51,11 +53,21 @@ def hotfix(v: str) -> Key | None:
     return None if m is None or base is None else (base, int(m.group(2) or 0))
 
 
+def release(v: str) -> Key | None:
+    """TrueNAS: ``27.0.0-BETA.1`` < ``27.0.0-RC.1`` < ``27.0.0`` < ``27.0.1``."""
+    m = _RELEASE.fullmatch(v.strip().lower())
+    base = dotted(m.group(1)) if m else None
+    if m is None or base is None:
+        return None
+    return (base, _STAGES[m.group(2)], int(m.group(3) or 0))
+
+
 SCHEMES: dict[str, Callable[[str], Key | None]] = {
     "dotted": dotted,
     "lettered": lettered,
     "prefixed": prefixed,
     "hotfix": hotfix,
+    "release": release,
 }
 
 

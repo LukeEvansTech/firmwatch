@@ -1,0 +1,10 @@
+{"27.0.0-RC.1": {
+    "filename": "TrueNAS-27.0.0-RC.1.update",
+    "version": "27.0.0-RC.1",
+    "lts": false,
+    "date": "2026-10-05T17:10:02.209090",
+    "changelog": "",
+    "checksum": "25bd11522fec26dce1c41d8b81c6f1e2fa2396dfae37cc340ea5d41fc75afe3d",
+    "filesize": 2282725376,
+    "profile": "EARLY_ADOPTER"
+}}

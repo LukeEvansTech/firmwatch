@@ -1,0 +1,49 @@
+{
+  "trains": {
+    "TrueNAS-SCALE-GoldEye-Nightlies": {
+      "description": "TrueNAS SCALE GoldEye 25.10 Nightlies [developer only]"
+    },
+    "TrueNAS-SCALE-Goldeye-BETA": {
+      "description": "TrueNAS SCALE Goldeye 25.10 BETA"
+    },
+    "TrueNAS-SCALE-Goldeye-RC": {
+      "description": "TrueNAS SCALE Goldeye 25.10 RC"
+    },
+    "TrueNAS-SCALE-Goldeye": {
+      "description": "TrueNAS SCALE Goldeye 25.10"
+    },
+    "TrueNAS-SCALE-Halfmoon-Nightlies": {
+      "description": "TrueNAS SCALE Halfmoon 26.04 Nightlies [developer only]",
+      "stable": false,
+      "max_profile": "DEVELOPER"
+    },
+    "TrueNAS-26-BETA": {
+      "description": "TrueNAS 26 BETA",
+      "stable": false,
+      "max_profile": "EARLY_ADOPTER"
+    },
+    "TrueNAS-26-Nightlies": {
+      "description": "TrueNAS 26 Nightlies [developer only]",
+      "stable": false,
+      "max_profile": "DEVELOPER"
+    },
+    "TrueNAS-27-RC": {
+      "description": "TrueNAS 27 RC",
+      "stable": false,
+      "max_profile": "EARLY_ADOPTER"
+    },
+    "TrueNAS-27-Nightlies": {
+      "description": "TrueNAS 27 Nightlies [developer only]",
+      "stable": false,
+      "max_profile": "DEVELOPER"
+    }
+  },
+  "trains_redirection": {
+    "TrueNAS-27-Nightlies": "TrueNAS-28-Nightlies",
+    "TrueNAS-26-Nightlies": "TrueNAS-27-Nightlies",
+    "TrueNAS-SCALE-Halfmoon-Nightlies": "TrueNAS-26-Nightlies",
+    "TrueNAS-SCALE-Goldeye-BETA": "TrueNAS-SCALE-Goldeye",
+    "TrueNAS-SCALE-Goldeye-RC": "TrueNAS-SCALE-Goldeye",
+    "TrueNAS-26-BETA": "TrueNAS-27-RC"
+  }
+}
