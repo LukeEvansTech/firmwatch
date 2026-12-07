@@ -93,6 +93,17 @@ CREATE TABLE IF NOT EXISTS skips (
     saved TEXT NOT NULL,
     PRIMARY KEY (product_id, device, version)
 );
+-- A version a person set by hand for a device whose source lags (vSphere keeps showing the
+-- firmware a drive had before a live flash). It holds only while the source still reads ``reads``.
+CREATE TABLE IF NOT EXISTS corrections (
+    product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    device TEXT NOT NULL,
+    reads TEXT NOT NULL,
+    installed TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    saved TEXT NOT NULL,
+    PRIMARY KEY (product_id, device)
+);
 """
 
 

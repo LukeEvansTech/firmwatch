@@ -71,7 +71,41 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             all_products=prods,
             behind=behind,
             skipped=status.skipped(prods),
+            by_hand=status.by_hand(prods),
         )
+
+    @app.post("/products/{product_id}/installed", dependencies=writes)
+    def set_installed(
+        request: Request,
+        product_id: int,
+        device: str = Form(...),
+        reads: str = Form(...),
+        installed: str = Form(...),
+        reason: str = Form(""),
+    ):
+        reason = reason.strip()
+        if not reason or len(reason) > 500:
+            return refused(request, "Say how you know the version.")
+        if not installed.strip() or len(installed) > 60:
+            return refused(request, "Say which version is installed.")
+        if db.one("SELECT 1 FROM products WHERE id = ?", product_id) is None:
+            return refused(request, STALE, 409)
+        db.run(
+            "INSERT OR REPLACE INTO corrections"
+            " (product_id, device, reads, installed, reason, saved) VALUES (?, ?, ?, ?, ?, ?)",
+            product_id,
+            device,
+            reads,
+            installed.strip(),
+            reason,
+            runs.now(),
+        )
+        return RedirectResponse("/", status_code=303)
+
+    @app.post("/products/{product_id}/installed/undo", dependencies=writes)
+    def undo_installed(product_id: int, device: str = Form(...)):
+        db.run("DELETE FROM corrections WHERE product_id = ? AND device = ?", product_id, device)
+        return RedirectResponse("/", status_code=303)
 
     @app.post("/products/{product_id}/skip", dependencies=writes)
     def skip(
