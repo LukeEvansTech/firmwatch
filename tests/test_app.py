@@ -525,4 +525,51 @@ def test_upload_download_and_a_name_that_cannot_leave_its_folder(env, monkeypatc
 def test_a_file_setting_that_cannot_work_is_refused(env, file):
     _, db, _ = env
     with pytest.raises(store.Refused):
-        store.add(db, product(name="X", reader="mikrotik", url="https://v.example/", file=file))
+        store.add(
+            db,
+            product(name="X", reader="mikrotik", url="https://v.example/", file=file),
+        )
+
+
+def test_a_skipped_version_is_not_behind_until_a_newer_one_comes(env, monkeypatch):
+    s, db, state = env
+    pid = bmc(db)
+    state["latest"]["Board X BMC"] = "1.1"
+    state["installed"]["fw_info"] = {"node-a": "1.0", "node-b": "1.0"}
+    check = sweep.run
+    check(db, s)
+    monkeypatch.setattr(sweep, "run", lambda *a, **k: None)
+    client = TestClient(create_app(s, db), base_url=BASE)
+    form = {"device": "node-a", "version": "1.1"}
+    assert client.post(f"/products/{pid}/skip", data=form | {"reason": " "}).status_code == 400
+    sent = client.post(
+        f"/products/{pid}/skip",
+        data=form | {"reason": "not worth an outage"},
+        follow_redirects=False,
+    )
+    assert sent.status_code == 303
+    [p] = status.products(db)
+    assert [(d.name, d.state) for d in p.devices] == [
+        ("node-a", "skipped"),
+        ("node-b", "behind"),
+    ]
+    assert "not worth an outage" in client.get("/").text
+    assert "firmwatch_devices_behind 1" in client.get("/metrics").text
+    client.post(f"/products/{pid}/unskip", data=form, follow_redirects=False)
+    assert [d.state for d in status.products(db)[0].devices] == ["behind", "behind"]
+    client.post(f"/products/{pid}/skip", data=form | {"reason": "later"})
+    state["latest"]["Board X BMC"] = "1.2"  # a skip covers one version only
+    check(db, s)
+    assert [d.state for d in status.products(db)[0].devices] == ["behind", "behind"]
+
+
+def test_an_exporter_placeholder_is_not_an_installed_version(monkeypatch):
+    class Answer:
+        @staticmethod
+        def json():
+            series = [{"metric": {"fw": "fw-a", "v": "undefined"}}]
+            return {"status": "success", "data": {"result": series}}
+
+    monkeypatch.setattr(sweep.installed.net, "request", lambda *a, **k: Answer())
+    with pytest.raises(ValueError, match="set to a version"):
+        sweep.installed.read("http://prometheus.example.test", "q", "fw", "v")

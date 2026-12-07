@@ -6,6 +6,9 @@ from __future__ import annotations
 
 from fieldkit import net
 
+# What some exporters publish when they could not read the version.
+PLACEHOLDERS = {"undefined", "unknown", "n/a", "none", "null"}
+
 
 def read(prometheus_url: str, query: str, device_label: str, version_label: str) -> dict[str, str]:
     """``{device: version}`` for the series the query returns. Raises on a failed read; an
@@ -21,8 +24,8 @@ def read(prometheus_url: str, query: str, device_label: str, version_label: str)
     for series in body["data"]["result"]:
         labels = series.get("metric", {})
         device, version = labels.get(device_label, ""), labels.get(version_label, "")
-        if device and version:
+        if device and version and version.lower() not in PLACEHOLDERS:
             found[device] = version
     if not found:
-        raise ValueError("the query found no device with both labels")
+        raise ValueError("the query found no device with both labels set to a version")
     return found
