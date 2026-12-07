@@ -124,6 +124,13 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             return refused(request, f"Not kept: {e}.")
         return RedirectResponse(f"/files#p{product_id}", status_code=303)
 
+    @app.post("/files/{file_id}/delete", dependencies=writes)
+    def delete_file(file_id: int):
+        row = db.one("SELECT product_id FROM files WHERE id = ?", file_id)
+        if row is None or not files.delete(db, data, file_id):
+            raise HTTPException(404)
+        return RedirectResponse(f"/files#p{row['product_id'] or ''}", status_code=303)
+
     @app.get("/runs", response_class=HTMLResponse)
     def runs_page(request: Request):
         rows = db.all("SELECT * FROM runs ORDER BY id DESC LIMIT 60")

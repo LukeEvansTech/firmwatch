@@ -92,6 +92,17 @@ def save(db: DB, data: Path, p, version: str, name: str, origin: str, chunks: It
         Path(tmp).unlink(missing_ok=True)
 
 
+def delete(db: DB, data: Path, file_id: int) -> bool:
+    """Forget a kept file and remove it from disk; False if there is no such file."""
+    row = db.one("SELECT * FROM files WHERE id = ?", file_id)
+    if row is None:
+        return False
+    db.run("DELETE FROM files WHERE id = ?", file_id)
+    path(data, row).unlink(missing_ok=True)
+    path(data, row).parent.rmdir()
+    return True
+
+
 def fetch(db: DB, data: Path, p, version: str) -> int:
     """Download the file of ``version`` with a plain fetch from a public address."""
     url = link(p, version)

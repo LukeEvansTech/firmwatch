@@ -24,7 +24,7 @@ holds what the code does not say.
   vendor or uploaded by hand, because vendors gate or pull old files. Never run, unpack or
   flash a file, and never contact or sign in to a device: installed versions come from the
   fleet exporters' series.
-- **Files are kept, never replaced or pruned.** A file is recorded only once it is whole on
+- **Files are kept, never replaced or pruned;** only a person deletes one, on the Files page. A file is recorded only once it is whole on
   disk; a fetch cut short leaves nothing. A removed product's files stay. Names pass
   `files.safe_name`, so a vendor's or an upload's name cannot leave its folder. A fetched file
   comes only from a public address (`net.open_public`).
