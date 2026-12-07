@@ -435,6 +435,35 @@ def test_a_file_pattern_picks_the_link_off_the_vendor_page(env, vendor, monkeypa
     assert (f["version"], f["name"]) == ("E2MU400", "drive_E2MU400.zip")
 
 
+def test_a_supermicro_file_pattern_picks_the_matching_download_button(env, vendor, monkeypatch):
+    s, db, state = env
+    served, asked = vendor
+    page = """
+        <dt>File Name:</dt><dd>BMC_BOARD_20260101_01.00.00_STDsp.zip</dd>
+        <button onclick="downloadFirmware('firmware', '100');">Download</button>
+        <dt>File Name:</dt><dd>BMC_BOARD_20260921_01.09.04_STDsp.zip</dd>
+        <button onclick="downloadFirmware('firmware', '200');">Download</button>
+    """
+    monkeypatch.setattr(sweep.files.sources, "fetch", lambda url: page)
+    store.add(
+        db,
+        product(
+            name="Board BMC",
+            reader="supermicro",
+            component="bmc",
+            url="https://vendor.example/bmc",
+            file="BMC_.*{version}",
+        ),
+    )
+    url = "https://vendor.example/support/resources/getfile.php?SoftwareItemID=200"
+    served[url] = (b"zip", 'attachment; filename="BMC_BOARD_20260921_01.09.04_STDsp.zip"')
+    state["latest"]["Board BMC"] = "01.09.04"
+    sweep.run(db, s)
+    [f] = db.all("SELECT * FROM files")
+    assert (f["version"], f["name"]) == ("01.09.04", "BMC_BOARD_20260921_01.09.04_STDsp.zip")
+    assert asked == [url]
+
+
 def test_a_failed_fetch_keeps_nothing_shows_why_and_is_tried_again(env, vendor):
     s, db, state = env
     served, asked = vendor
