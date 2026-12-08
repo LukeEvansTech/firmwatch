@@ -6,7 +6,7 @@ holds what the code does not say.
 
 - Pipeline: `firmwatch/sweep.py` `run()` (every product's latest version, every device's
   installed version, the files of new versions, then alerts). Vendor page readers: `sources.py`. Version comparison:
-  `versions.py`. Installed versions from Prometheus: `installed.py`. Where a device stands:
+  `versions.py`. Installed versions from Prometheus: `installed.py` (also the latest version, from a `latest` label, for the `prometheus` reader). Where a device stands:
   `status.py`, the one place pages, alerts and metrics read it from; a skipped release
   (`skips`, one device and one version, with a reason) counts as neither behind nor current. A version set by hand
   (`corrections`) replaces a device's reading only while the source still reads the value it was

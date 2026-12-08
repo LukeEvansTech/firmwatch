@@ -82,7 +82,7 @@ def _run(db: DB, s: Settings, trigger: str, notify_on: bool) -> int:
         rows = db.all("SELECT * FROM products ORDER BY name")  # read under the lock
         for p in rows:
             if p["reader"] != "none":
-                _latest(db, run_id, p)
+                _latest(db, s, run_id, p)
         _installed(db, s, run_id, [p for p in rows if p["query"]])
         _files(db, s, run_id)
         result = deliver(db, s, run_id, _due(db)) if notify_on else "off"
@@ -93,10 +93,13 @@ def _run(db: DB, s: Settings, trigger: str, notify_on: bool) -> int:
     return run_id
 
 
-def _latest(db: DB, run_id: int, p) -> None:
+def _latest(db: DB, s: Settings, run_id: int, p) -> None:
     started, stamp = time.monotonic(), runs.now()
     try:
-        version = sources.read(p)
+        if p["reader"] == "prometheus":
+            version = installed.latest(s.prometheus_url, p["query"], p["scheme"])
+        else:
+            version = sources.read(p)
     except Exception as e:  # pylint: disable=broad-exception-caught
         why = reason(e)
         db.run(
