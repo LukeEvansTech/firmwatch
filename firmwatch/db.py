@@ -25,6 +25,7 @@ READERS = {
     "truenas": "TrueNAS train manifest",
     "truenas-next": "TrueNAS next major version (train list)",
     "pattern": "Page searched with a pattern",
+    "prometheus": "Prometheus, the query's latest label",
     "none": "Not read (check by hand)",
 }
 COMPONENTS = ("", "bios", "bmc")
@@ -147,8 +148,10 @@ def check(p: dict) -> None:
             raise Refused("The page must be an http or https address.")
         if u.username or u.password:
             raise Refused("The page address must not carry a user or password.")
-    elif p["reader"] != "none":
+    elif p["reader"] not in ("none", "prometheus"):
         raise Refused("This reader needs the vendor page's address.")
+    if p["reader"] == "prometheus" and not p["query"]:
+        raise Refused("The Prometheus reader takes the latest version from the query: give one.")
     if p["reader"] == "supermicro" and not p["component"]:
         raise Refused("A Supermicro page needs the component: BIOS or BMC.")
     if p["reader"] == "pattern":

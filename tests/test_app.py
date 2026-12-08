@@ -187,13 +187,13 @@ def test_a_check_does_not_start_while_another_holds_the_lock(env):
 
 
 def test_a_reading_never_lands_on_a_product_changed_during_the_check(env):
-    _, db, state = env
+    s, db, state = env
     pid = bmc(db)
     snapshot = db.one("SELECT * FROM products WHERE id = ?", pid)
     store.change(db, pid, snapshot["rev"], {"url": "https://vendor.example/new"})
     state["latest"]["Board X BMC"] = "9.9"
     run_id = runs.start(db)
-    sweep._latest(db, run_id, snapshot)  # pylint: disable=protected-access
+    sweep._latest(db, s, run_id, snapshot)  # pylint: disable=protected-access
     assert db.one("SELECT latest FROM products WHERE id = ?", pid)["latest"] is None
 
 
@@ -222,6 +222,7 @@ def test_the_form_writes_only_what_changed_and_refuses_a_stale_page(env):
         {"component": ""},
         {"query": "up", "device_label": "", "version_label": "v"},
         {"scheme": "roman"},
+        {"reader": "prometheus", "query": ""},
     ],
 )
 def test_invalid_products_are_refused_not_rewritten(env, bad):
@@ -598,3 +599,51 @@ def test_a_version_set_by_hand_holds_only_while_the_source_reads_the_old_one(env
     assert (d.installed, d.state, d.by_hand) == ("1.0.5", "behind", "")
     client.post(f"/products/{pid}/installed/undo", data={"device": "host-a disk0"})
     assert not db.all("SELECT * FROM corrections")
+
+
+def test_the_latest_version_can_come_from_a_prometheus_label(env, monkeypatch):
+    """A vendor that lists its releases only on the device: an exporter labels them."""
+    s, db, state = env
+    store.add(
+        db,
+        product(
+            name="Hub",
+            reader="prometheus",
+            query="hub_firmware_info",
+            device_label="hub",
+            version_label="installed",
+        ),
+    )
+    asked = []
+
+    def latest(_url, query, scheme):
+        asked.append((query, scheme))
+        return "3.9.9"
+
+    monkeypatch.setattr(sweep.installed, "latest", latest)
+    state["installed"]["hub_firmware_info"] = {"hub-a": "3.9.5"}
+    sweep.run(db, s)
+    [p] = status.products(db)
+    assert asked == [("hub_firmware_info", "dotted")]
+    assert p.row["latest"] == "3.9.9" and p.state == "behind"
+
+
+def test_the_prometheus_latest_reader_takes_the_newest_label_and_fails_on_none(monkeypatch):
+    seen = {}
+
+    class Answer:
+        def __init__(self, labels):
+            self.labels = labels
+
+        def json(self):
+            return {"status": "success", "data": {"result": [{"metric": m} for m in self.labels]}}
+
+    def request(_method, _url, params, **_k):
+        return Answer(seen[params["query"]])
+
+    monkeypatch.setattr(sweep.installed.net, "request", request)
+    seen["q"] = [{"latest": "3.9.9"}, {"latest": "3.10.0"}, {"latest": "undefined"}, {}]
+    assert sweep.installed.latest("http://prometheus.example.test", "q", "dotted") == "3.10.0"
+    seen["q"] = [{"latest": "unknown"}]
+    with pytest.raises(ValueError):
+        sweep.installed.latest("http://prometheus.example.test", "q", "dotted")
