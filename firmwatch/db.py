@@ -112,6 +112,8 @@ def migrate(c: sqlite3.Connection) -> None:
     # Added in 0.2.0: where a product's file is fetched from, and why the last fetch failed.
     add_column(c, "products", "file", "TEXT NOT NULL DEFAULT ''")
     add_column(c, "products", "file_error", "TEXT")
+    # Added in 0.9.0: when the latest version was announced, for the New badge.
+    add_column(c, "products", "new_at", "TEXT")
 
 
 _LABEL = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -212,7 +214,7 @@ def change(db: DB, product_id: int, rev: int, sent: dict) -> None:
         # A new source or query is a new start: its old reading no longer describes it.
         if {"reader", "url", "component", "pattern"} & set(changed):
             sets += ", latest = NULL, latest_since = NULL, checked = NULL, error = NULL"
-            sets += ", alerted = NULL"
+            sets += ", alerted = NULL, new_at = NULL"
         if {"query", "device_label", "version_label"} & set(changed):
             c.execute("DELETE FROM devices WHERE product_id = ?", (product_id,))
             sets += ", devices_read = NULL, devices_error = NULL"

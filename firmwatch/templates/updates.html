@@ -1,8 +1,29 @@
 {% extends "base.html" %}
-{% from "_macros.html" import source %}
+{% from "_macros.html" import badge, source %}
 {% block title %}Updates{% endblock %}
 {% block main %}
 <h1>Updates</h1>
+{% if new %}
+<section class="panel">
+  <header><h2>New, no installed version to compare</h2></header>
+  <div class="scroll" tabindex="0" role="region" aria-label="New releases with no installed version">
+    <table>
+      <thead><tr><th>Product</th><th>Latest</th><th>First seen</th><th>Why not compared</th><th>Source</th></tr></thead>
+      <tbody>
+        {% for p in new %}
+        <tr>
+          <td><b>{{ p.row["name"] }}</b> <span class="badge ok">New</span></td>
+          <td class="num" data-label="Latest">{{ p.row["latest"] }}</td>
+          <td class="num" data-label="First seen">{{ (p.row["latest_since"] or "")[:10] }}</td>
+          <td data-label="Why not compared">{{ badge(states, p.state) }}</td>
+          <td data-label="Source">{{ source(p.row) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
 <section class="panel">
   <header><h2>Behind, newest release first</h2></header>
   {% if behind %}
@@ -14,7 +35,7 @@
       <tbody>
         {% for p in behind %}{% for d in p.behind %}
         <tr>
-          <td><b>{{ p.row["name"] }}</b></td>
+          <td><b>{{ p.row["name"] }}</b>{% if p.new %} <span class="badge ok">New</span>{% endif %}</td>
           <td data-label="Host">{{ d.host or "Typed" }}</td>
           <td data-label="Drive or part">{{ d.part }}</td>
           <td class="num" data-label="Installed">{{ d.installed }}</td>

@@ -70,6 +70,8 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             "updates",
             all_products=prods,
             behind=behind,
+            # announced but with no installed version to compare, so not in the table above
+            new=[p for p in prods if p.new and not p.behind and p.state != "current"],
             skipped=status.skipped(prods),
             by_hand=status.by_hand(prods),
         )
