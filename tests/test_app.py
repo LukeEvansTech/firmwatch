@@ -733,6 +733,38 @@ def test_release_notes_keep_only_changes_quoted_from_the_vendor_texts(env, monke
     assert "2 changes" in body and "twice as fast" not in body
 
 
+def test_a_release_notes_page_is_read_and_setting_one_writes_the_notes_again(env, monkeypatch):
+    _, db, state = env
+    pid = bmc(db)
+    state["latest"]["Board X BMC"] = "1.0"
+    state["installed"]["fw_info"] = {"node-a": "1.0"}
+    monkeypatch.setenv("FIRMWATCH_LLM_URL", "http://llm.example.test/v1")
+    s = config.load()
+    p = db.one("SELECT * FROM products WHERE id = ?", pid)
+    files.save(db, s.common.db_path.parent, p, "1.0", "fw.bin", "upload", [b"\x00"])
+    page = "https://vendor.example.test/notes/1.0.txt"
+    fetched: list[str] = []
+
+    def fetch(url):
+        fetched.append(url)
+        return "What's new in 1.0: *) fan - fix noise" if url == page else ""
+
+    monkeypatch.setattr(notes.sources, "fetch", fetch)
+    answer = {"changes": [{"change": "Quieter fan.", "quote": "fan - fix noise"}]}
+    monkeypatch.setattr(notes.llm_cache, "ask", lambda *a, **k: answer)
+    sweep.run(db, s, notify_on=False)
+    assert not notes.for_page(db)[(pid, "1.0")]["changes"]  # nothing said what changed
+    rev = db.one("SELECT rev FROM products WHERE id = ?", pid)["rev"]
+    store.change(db, pid, rev, {"notes_url": "https://vendor.example.test/notes/{version}.txt"})
+    sweep.run(db, s, notify_on=False)
+    assert page in fetched
+    got = notes.for_page(db)[(pid, "1.0")]
+    assert [c["change"] for c in got["changes"]] == ["Quieter fan."]
+    assert "Release notes page" in [t["label"] for t in got["texts"]]
+    with pytest.raises(store.Refused):
+        store.change(db, pid, rev + 1, {"notes_url": "ftp://vendor.example.test/notes"})
+
+
 def test_no_model_means_no_notes_and_a_failed_call_is_asked_again(env, monkeypatch):
     s, db, state = env
     bmc(db)

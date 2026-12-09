@@ -33,6 +33,11 @@
   ></label
 >
 <label class="field"
+  >Release notes page<input class="input" name="notes_url" value="{{ p['notes_url'] }}" /><span class="help"
+    >Where the vendor says what changed, read for each kept version's release notes: an address with {version} in it for a page per version, or one page listing every version. Leave empty to read only the vendor page and the files.</span
+  ></label
+>
+<label class="field"
   >Installed versions query<textarea class="input" name="query" rows="2">{{ p['query'] }}</textarea><span class="help"
     >A Prometheus query returning one series per device. Leave empty to type the version below.</span
   ></label
@@ -64,7 +69,7 @@
 <section class="panel" id="add">
   <header><h2>Add a product</h2></header>
   <form class="pad" method="post" action="/products">
-    {{ fields({"name": "", "reader": "none", "url": "", "component": "", "pattern": "", "scheme": "dotted", "query": "", "device_label": "", "version_label": "", "installed": "", "file": ""}, readers, schemes) }}
+    {{ fields({"name": "", "reader": "none", "url": "", "component": "", "pattern": "", "scheme": "dotted", "query": "", "device_label": "", "version_label": "", "installed": "", "file": "", "notes_url": ""}, readers, schemes) }}
     <div class="row"><button class="btn" type="submit">Add product</button></div>
   </form>
 </section>
