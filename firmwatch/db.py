@@ -13,7 +13,7 @@ import sqlite3
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from fieldkit import runs
+from fieldkit import llm_cache, runs
 from fieldkit.db import DB, add_column
 
 from . import versions
@@ -43,7 +43,7 @@ FIELDS = (
     "file",
 )
 
-SCHEMA = runs.SCHEMA + """
+SCHEMA = runs.SCHEMA + llm_cache.SCHEMA + """
 CREATE TABLE IF NOT EXISTS products (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,
@@ -104,6 +104,15 @@ CREATE TABLE IF NOT EXISTS corrections (
     reason TEXT NOT NULL,
     saved TEXT NOT NULL,
     PRIMARY KEY (product_id, device)
+);
+-- What a kept version changes: the model's verified changes (JSON) and the texts they came from.
+CREATE TABLE IF NOT EXISTS notes (
+    product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    version TEXT NOT NULL,
+    changes TEXT NOT NULL,
+    texts TEXT NOT NULL,
+    made TEXT NOT NULL,
+    PRIMARY KEY (product_id, version)
 );
 """
 

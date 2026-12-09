@@ -1,0 +1,206 @@
+"""What each kept version changes, read off the vendor's page and the documents inside its file.
+
+The self-hosted model is asked once per version for the changes, each with the words it read
+them from; a change whose words are not in the texts is dropped, so a note is never the model's
+own. The texts are kept with the notes so a person can check them. Documents are read from the
+archive in memory: nothing is unpacked to disk, and nothing in a file runs.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import logging
+import re
+import time
+import zipfile
+from pathlib import Path, PurePosixPath
+
+from fieldkit import llm_cache, runs
+from fieldkit.db import DB
+from fieldkit.llm import LLM
+
+from . import files, sources
+
+log = logging.getLogger(__name__)
+
+SOURCE = "Release notes"
+DOCS = (".txt", ".md", ".htm", ".html", ".pdf", ".rtf")
+MEMBER_LIMIT = 8 * 1024**2  # a release-notes PDF is well under this; a bigger member is not one
+PDF_PAGES = 40
+TEXT_LIMIT = 12_000  # per text: the model's context is shared by every text of the version
+TOTAL_LIMIT = 30_000
+WINDOW = 2_500  # characters either side of the version on the vendor page
+
+SYSTEM = (
+    "You read firmware release notes. You use only the texts given, and you copy quotes"
+    " character for character."
+)
+PROMPT = """Firmware: {name}, version {version}.
+
+Below are texts from the vendor: its download page and the documents inside the firmware
+package. List what version {version} changes or fixes. For each change give one short plain
+sentence and the exact words from a text that say it (copied character for character, at most
+200 characters). Texts that only say how to install, or describe other versions, give nothing.
+If no text says what this version changes, return an empty list.
+
+Answer with JSON only: {{"changes": [{{"change": "...", "quote": "..."}}]}}
+
+{texts}"""
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"\s+", " ", s).strip().lower()
+
+
+def _doc_text(name: str, raw: bytes) -> str:
+    low = name.lower()
+    if low.endswith(".pdf"):
+        from pypdf import PdfReader  # pylint: disable=import-outside-toplevel
+
+        pages = PdfReader(io.BytesIO(raw)).pages[:PDF_PAGES]
+        return "\n".join(p.extract_text() or "" for p in pages)
+    text = raw.decode("utf-8", "replace")
+    return sources.page_text(text) if low.endswith((".htm", ".html")) else text
+
+
+def _is_doc(name: str) -> bool:
+    low = PurePosixPath(name).name.lower()
+    return low.endswith(DOCS) or any(w in low for w in ("readme", "release", "changelog"))
+
+
+def archive_texts(path: Path, label: str) -> list[tuple[str, str]]:
+    """The documents in a kept file: the file itself when it is one, else a zip's members
+    (a self-extracting .exe is often a zip). Members read in memory, bounded in size."""
+    found = []
+    try:
+        if _is_doc(path.name) and path.stat().st_size <= MEMBER_LIMIT:
+            found.append((label, _doc_text(path.name, path.read_bytes())))
+        elif zipfile.is_zipfile(path):
+            with zipfile.ZipFile(path) as z:
+                for info in z.infolist():
+                    if info.is_dir() or info.file_size > MEMBER_LIMIT or not _is_doc(info.filename):
+                        continue
+                    found.append(
+                        (f"{label} › {info.filename}", _doc_text(info.filename, z.read(info)))
+                    )
+    except Exception as e:  # pylint: disable=broad-exception-caught
+        log.warning("notes: %s unreadable: %s", label, type(e).__name__)
+    return [(n, t.strip()[:TEXT_LIMIT]) for n, t in found if t.strip()]
+
+
+def vendor_text(url: str, version: str) -> str:
+    """The vendor page's words around each mention of the version; empty when it has none."""
+    text = sources.page_text(sources.fetch(url))
+    spans: list[list[int]] = []
+    for m in re.finditer(re.escape(version), text, re.I):
+        a, b = max(0, m.start() - WINDOW), m.end() + WINDOW
+        if spans and a <= spans[-1][1]:
+            spans[-1][1] = b
+        else:
+            spans.append([a, b])
+    return " … ".join(text[a:b] for a, b in spans)[:TEXT_LIMIT]
+
+
+def gather(db: DB, data: Path, p, version: str) -> list[tuple[str, str]]:
+    texts = []
+    if p["url"]:
+        try:
+            if found := vendor_text(p["url"], version):
+                texts.append(("Vendor page", found))
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            log.warning("notes: %s vendor page: %s", p["name"], type(e).__name__)
+    for f in db.all(
+        "SELECT * FROM files WHERE product_id = ? AND version = ? ORDER BY saved", p["id"], version
+    ):
+        texts += archive_texts(files.path(data, f), f["name"])
+    kept, total = [], 0
+    for label, text in texts:
+        if total >= TOTAL_LIMIT:
+            break
+        kept.append((label, text[: TOTAL_LIMIT - total]))
+        total += len(kept[-1][1])
+    return kept
+
+
+def verified(answer: dict, texts: list[tuple[str, str]]) -> list[dict]:
+    """The changes whose quote is in a text, whitespace and case aside."""
+    seen = _norm(" ".join(t for _, t in texts))
+    out = []
+    for c in answer.get("changes") or []:
+        if not isinstance(c, dict):
+            continue
+        change, quote = str(c.get("change") or "").strip(), str(c.get("quote") or "").strip()
+        if change and quote and _norm(quote) in seen:
+            out.append({"change": change, "quote": quote})
+    return out
+
+
+def write(db: DB, model: LLM, data: Path, p, version: str) -> bool:
+    """Notes for one version; False when the model gave no answer (asked again next check)."""
+    texts = gather(db, data, p, version)
+    changes: list[dict] = []
+    if texts:
+        body = "\n\n".join(f"=== {label} ===\n{text}" for label, text in texts)
+        prompt = PROMPT.format(name=p["name"], version=version, texts=body)
+        answer = llm_cache.ask(
+            db,
+            model,
+            prompt,
+            # The local model reasons first: unbounded, its reasoning used every token and the
+            # answer came back empty (finish "length"). Low effort answers in about 30 s.
+            max_tokens=4000,
+            ok=lambda d: isinstance(d.get("changes"), list),
+            system=SYSTEM,
+            timeout=300,
+            extra={"reasoning_effort": "low"},
+        )
+        if answer is None:
+            return False
+        changes = verified(answer, texts)
+    db.run(
+        "INSERT OR REPLACE INTO notes (product_id, version, changes, texts, made)"
+        " VALUES (?, ?, ?, ?, ?)",
+        p["id"],
+        version,
+        json.dumps(changes),
+        json.dumps([{"label": label, "text": text} for label, text in texts]),
+        runs.now(),
+    )
+    return True
+
+
+def run(db: DB, model: LLM, data: Path, run_id: int) -> None:
+    """Notes for every kept version that has none yet."""
+    if not model.on:
+        return
+    rows = db.all(
+        "SELECT DISTINCT p.*, f.version AS kept FROM files f JOIN products p ON p.id = f.product_id"
+        " WHERE NOT EXISTS (SELECT 1 FROM notes n WHERE n.product_id = f.product_id"
+        " AND n.version = f.version) ORDER BY p.name, f.version"
+    )
+    if not rows:
+        return
+    started, made, failed = time.monotonic(), 0, []
+    for p in rows:
+        if write(db, model, data, p, p["kept"]):
+            made += 1
+        else:
+            failed.append(f"{p['name']} {p['kept']}")
+    error = f"no answer for {', '.join(failed)}" if failed else None
+    seconds = time.monotonic() - started
+    if failed and not made:
+        runs.source(db, run_id, SOURCE, error=error, seconds=seconds)
+    else:
+        runs.source(db, run_id, SOURCE, count=made, error=error, seconds=seconds)
+
+
+def for_page(db: DB) -> dict[tuple[int, str], dict]:
+    return {
+        (r["product_id"], r["version"]): {
+            "changes": json.loads(r["changes"]),
+            "texts": json.loads(r["texts"]),
+            "made": r["made"],
+        }
+        for r in db.all("SELECT * FROM notes")
+    }

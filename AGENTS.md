@@ -5,7 +5,8 @@ alerts when a device falls behind. `README.md` covers what it does and how to ru
 holds what the code does not say.
 
 - Pipeline: `firmwatch/sweep.py` `run()` (every product's latest version, every device's
-  installed version, the files of new versions, then alerts). Vendor page readers: `sources.py`. Version comparison:
+  installed version, the files of new versions, alerts, then release notes). Release notes: `notes.py`
+  (the self-hosted model through fieldkit's `llm` and `llm_cache`; a change is kept only when its quote is in the vendor's texts). Vendor page readers: `sources.py`. Version comparison:
   `versions.py`. Installed versions from Prometheus: `installed.py` (also the latest version, from a `latest` label, for the `prometheus` reader). Where a device stands:
   `status.py`, the one place pages, alerts and metrics read it from; a skipped release
   (`skips`, one device and one version, with a reason) counts as neither behind nor current. A version set by hand
@@ -24,8 +25,8 @@ holds what the code does not say.
 
 - **This app watches and keeps files; it never updates.** It reads version numbers from vendor
   pages and Prometheus, and keeps every version's firmware file (`files.py`), fetched from the
-  vendor or uploaded by hand, because vendors gate or pull old files. Never run, unpack or
-  flash a file, and never contact or sign in to a device: installed versions come from the
+  vendor or uploaded by hand, because vendors gate or pull old files. Never run, unpack to disk or
+  flash a file (release notes read a zip's documents in memory, bounded in size), and never contact or sign in to a device: installed versions come from the
   fleet exporters' series.
 - **Files are kept, never replaced or pruned;** only a person deletes one, on the Files page. A file is recorded only once it is whole on
   disk; a fetch cut short leaves nothing. A removed product's files stay. Names pass

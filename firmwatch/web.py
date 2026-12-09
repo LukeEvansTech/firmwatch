@@ -15,7 +15,7 @@ from fieldkit import design, guard, metrics, runs, scheduler
 from fieldkit.db import DB
 
 from . import db as store
-from . import files, status, sweep, versions
+from . import files, notes, status, sweep, versions
 from .config import Settings
 
 HERE = Path(__file__).parent
@@ -172,6 +172,7 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             "files",
             products=db.all("SELECT * FROM products ORDER BY name"),
             kept=kept,
+            notes=notes.for_page(db),
         )
 
     @app.get("/files/{file_id}/{name}")

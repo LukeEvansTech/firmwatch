@@ -1,16 +1,43 @@
 {% extends "base.html" %}
 {% from "_macros.html" import source %}
 {% block title %}Files{% endblock %}
-{% macro listing(rows, label, named=false) %}
+{% macro listing(rows, label, notes, named=false) %}
 <div class="scroll" tabindex="0" role="region" aria-label="Files kept for {{ label }}">
   <table>
-    <thead><tr>{% if named %}<th>Product</th>{% endif %}<th>Version</th><th>File</th><th>Size</th><th>Kept</th><th>From</th><th>Delete</th></tr></thead>
+    <thead><tr>{% if named %}<th>Product</th>{% endif %}<th>Version</th><th>File</th><th>Release notes</th><th>Size</th><th>Kept</th><th>From</th><th>Delete</th></tr></thead>
     <tbody>
       {% for f in rows %}
       <tr>
         {% if named %}<td>{{ f["product"] }}</td>{% endif %}
         <td class="num" data-label="Version">{{ f["version"] }}</td>
         <td data-label="File"><a href="/files/{{ f['id'] }}/{{ f['name'] | urlencode }}" download>{{ f["name"] }}</a></td>
+        {% set n = notes.get((f["product_id"], f["version"])) %}
+        <td data-label="Release notes">
+          {% if not n %}<span class="muted">Not read yet</span>
+          {% else %}
+          <details>
+            <summary>{% if n.changes %}{{ n.changes | length }} change{{ "s" if n.changes | length != 1 }}{% else %}None found{% endif %}</summary>
+            <div class="prose">
+            {% if n.changes %}
+            <ul>
+              {% for c in n.changes %}<li>{{ c.change }} <q class="muted">{{ c.quote }}</q></li>{% endfor %}
+            </ul>
+            {% else %}
+            <p class="muted">{% if n.texts %}The vendor's texts say nothing about what this version changes.{% else %}No vendor page mentions this version, and the file holds no documents.{% endif %}</p>
+            {% endif %}
+            {% if n.texts %}
+            <details>
+              <summary>Read from {{ n.texts | length }} text{{ "s" if n.texts | length != 1 }}</summary>
+              <div class="prose">
+                {% for t in n.texts %}<h4>{{ t.label }}</h4><p class="muted">{% for line in t.text.splitlines() %}{{ line }}<br />{% endfor %}</p>{% endfor %}
+              </div>
+            </details>
+            {% endif %}
+            <p class="muted">Summarised by the self-hosted model {{ n.made | ago }}; each change is shown with the words it came from.</p>
+            </div>
+          </details>
+          {% endif %}
+        </td>
         <td class="num" data-label="Size">{{ "%.1f MB" | format(f["size"] / 1048576) }}</td>
         <td data-label="Kept">{{ f["saved"] | ago }}</td>
         <td data-label="From">{{ "Uploaded" if f["origin"] == "upload" else "Vendor" }}</td>
@@ -47,7 +74,7 @@
       <dd>{{ source(p) if p["url"] else "None" }}</dd>
     </dl>
   </div>
-  {% if rows %}{{ listing(rows, p["name"]) }}{% endif %}
+  {% if rows %}{{ listing(rows, p["name"], notes) }}{% endif %}
   <form class="pad" method="post" action="/products/{{ p['id'] }}/files" enctype="multipart/form-data">
     <label class="field">Version<input class="input" name="version" value="{{ p['latest'] or '' }}" required maxlength="60" /></label>
     <label class="field">File<input class="input" name="file" type="file" required /></label>
@@ -58,7 +85,7 @@
 {% if kept.get(None) %}
 <section class="panel">
   <header><h2>Removed products</h2></header>
-  {{ listing(kept.get(None), "removed products", true) }}
+  {{ listing(kept.get(None), "removed products", notes, true) }}
 </section>
 {% endif %}
 {% endblock %}
