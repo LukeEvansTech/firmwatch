@@ -669,7 +669,8 @@ def test_new_releases_show_on_the_page_and_the_mail_lists_what_is_still_outstand
     sweep.run(db, s)
     state["latest"]["Gateway OS"] = "2.1"
     sweep.run(db, s)
-    [(html, text)] = mailed
+    assert len(mailed) == 1
+    html, text = mailed[0]
     assert "New releases" in html and "Still outstanding" in html
     assert text.index("Gateway OS") < text.index("Still outstanding:") < text.index("Board X BMC")
     new = {p.row["name"]: p.new for p in status.products(db)}
