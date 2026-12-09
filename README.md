@@ -34,7 +34,8 @@ Pages: **Updates** (what is behind, newest release first, with a New badge for a
 release is announced, and new releases with no installed version to compare above it; a release can be skipped on one
 device with a reason, until a newer one comes; one row per device, by host; a version can be set
 by hand while a source lags behind a flash), **Devices** (every device against
-its product's latest), **Products** (one form per product), **Files** (every version kept, with uploads), **Runs**.
+its product's latest), **Products** (one form per product), **Files** (every version kept, with uploads, and each version's release notes: what it changes, summarised
+by the self-hosted model from the vendor page and the documents in the file, each change shown with the words it came from), **Runs**.
 
 ## Settings
 
@@ -46,6 +47,7 @@ its product's latest), **Products** (one form per product), **Files** (every ver
 | `FIRMWATCH_PROMETHEUS_URL`                                        | none            | Prometheus to read installed versions from                     |
 | `FIRMWATCH_PUBLIC_URL`, `FIRMWATCH_ALLOWED_HOSTS`                 | none            | Hostnames the pages answer to; with neither, only this machine |
 | `FIRMWATCH_SMTP_HOST`, `FIRMWATCH_MAIL_FROM`, `FIRMWATCH_MAIL_TO` | none            | The mail; off when unset                                       |
+| `FIRMWATCH_LLM_URL`, `FIRMWATCH_LLM_KEY`, `FIRMWATCH_LLM_MODEL` | none, none, `claude` | The model for release notes (OpenAI-compatible); off when unset |
 | `APPRISE_URLS`                                                    | none            | Alert channels (Pushover); off when unset                      |
 
 The rest are fieldkit's common settings (`config.Common`).

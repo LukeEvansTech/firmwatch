@@ -3,16 +3,18 @@ Every device and product here is invented."""
 
 # pylint: disable=redefined-outer-name  # pytest fixtures
 
+import io
 import os
 import ssl
 import urllib.error
+import zipfile
 
 import pytest
 from fastapi.testclient import TestClient
 from fieldkit import runs
 from firmwatch import config
 from firmwatch import db as store
-from firmwatch import status, sweep, web
+from firmwatch import files, notes, status, sweep, web
 from firmwatch.web import create_app
 
 BASE = "https://firmwatch.example.test"
@@ -679,3 +681,65 @@ def test_new_releases_show_on_the_page_and_the_mail_lists_what_is_still_outstand
     page = TestClient(create_app(s, db), base_url=BASE).get("/").text
     assert "New, no installed version to compare" in page and "Gateway OS" in page
     assert page.count('badge ok">New') == 1
+
+
+def test_release_notes_keep_only_changes_quoted_from_the_vendor_texts(env, monkeypatch):
+    _, db, state = env
+    monkeypatch.setenv("FIRMWATCH_LLM_URL", "http://llm.example.test/v1")
+    s = config.load()
+    pid = bmc(db)
+    state["latest"]["Board X BMC"] = "1.2"
+    state["installed"]["fw_info"] = {"node-a": "1.2"}
+    readme = b"Board X BMC 1.2\r\nInstall with the flash tool.\r\nFixed fan speed after a reboot.\r\n"
+    package = io.BytesIO()
+    with zipfile.ZipFile(package, "w") as z:
+        z.writestr("pkg/Readme.txt", readme)
+        z.writestr("pkg/firmware.bin", b"\x00" * 64)
+    p = db.one("SELECT * FROM products WHERE id = ?", pid)
+    files.save(db, s.common.db_path.parent, p, "1.2", "boardx-1.2.zip", "vendor", [package.getvalue()])
+    page = "<html><script>x</script><p>Version 1.2 adds Redfish event logs.</p></html>"
+    monkeypatch.setattr(notes.sources, "fetch", lambda url: page)
+    asked = []
+
+    def answer(_db, _model, prompt, *a, **k):
+        asked.append(prompt)
+        return {
+            "changes": [
+                {"change": "Fan speed is right after a reboot.", "quote": "Fixed fan speed after  a reboot"},
+                {"change": "Adds Redfish event logs.", "quote": "adds Redfish event logs"},
+                {"change": "Doubles the speed.", "quote": "twice as fast"},  # not in any text
+            ]
+        }
+
+    monkeypatch.setattr(notes.llm_cache, "ask", answer)
+    sweep.run(db, s, notify_on=False)
+    sweep.run(db, s, notify_on=False)  # a version with notes is not asked again
+    assert len(asked) == 1 and "Readme.txt" in asked[0] and "firmware.bin" not in asked[0]
+    got = notes.for_page(db)[(pid, "1.2")]
+    assert [c["change"] for c in got["changes"]] == [
+        "Fan speed is right after a reboot.",
+        "Adds Redfish event logs.",
+    ]
+    assert [t["label"] for t in got["texts"]] == ["Vendor page", "boardx-1.2.zip › pkg/Readme.txt"]
+    monkeypatch.setattr(sweep, "run", lambda *a, **k: None)
+    body = TestClient(create_app(s, db), base_url=BASE).get("/files").text
+    assert "2 changes" in body and "twice as fast" not in body
+
+
+def test_no_model_means_no_notes_and_a_failed_call_is_asked_again(env, monkeypatch):
+    s, db, state = env
+    bmc(db)
+    state["latest"]["Board X BMC"] = "1.0"
+    state["installed"]["fw_info"] = {"node-a": "1.0"}
+    p = db.one("SELECT * FROM products")
+    files.save(db, s.common.db_path.parent, p, "1.0", "notes.txt", "upload", [b"1.0 fixes boot"])
+    monkeypatch.setattr(notes.sources, "fetch", lambda url: "")
+    calls = []
+    monkeypatch.setattr(notes.llm_cache, "ask", lambda *a, **k: calls.append(1))
+    sweep.run(db, s, notify_on=False)
+    assert not calls and not notes.for_page(db)  # FIRMWATCH_LLM_URL unset: the model is off
+    monkeypatch.setenv("FIRMWATCH_LLM_URL", "http://llm.example.test/v1")
+    s = config.load()
+    sweep.run(db, s, notify_on=False)
+    sweep.run(db, s, notify_on=False)
+    assert len(calls) == 2 and not notes.for_page(db)  # no answer is stored, so asked again

@@ -17,10 +17,11 @@ import urllib.error
 from pathlib import Path
 
 from fieldkit import design, mail, net, notify, runs
+from fieldkit.llm import LLM
 from fieldkit.db import DB
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from . import files, installed, sources, status, versions
+from . import files, installed, notes, sources, status, versions
 from .config import Settings
 
 log = logging.getLogger(__name__)
@@ -86,6 +87,9 @@ def _run(db: DB, s: Settings, trigger: str, notify_on: bool) -> int:
         _installed(db, s, run_id, [p for p in rows if p["query"]])
         _files(db, s, run_id)
         result = deliver(db, s, run_id, _due(db)) if notify_on else "off"
+        # After the alerts: the model is slow, and a release should not wait on its notes.
+        c = s.common
+        notes.run(db, LLM(c.llm_url, c.llm_key, c.llm_model), s.common.db_path.parent, run_id)
         runs.finish(db, run_id, alerts=result)
     except Exception as e:  # pylint: disable=broad-exception-caught
         log.exception("check crashed")
