@@ -113,9 +113,11 @@ def _latest(db: DB, s: Settings, run_id: int, p) -> None:
         return
     db.run(
         "UPDATE products SET latest_since = CASE WHEN latest = ? THEN latest_since ELSE ? END,"
+        " new_at = CASE WHEN latest = ? THEN new_at ELSE NULL END,"
         " latest = ?, checked = ?, error = NULL WHERE id = ? AND rev = ?",
         version,
         stamp,
+        version,
         version,
         stamp,
         p["id"],
@@ -227,6 +229,12 @@ def _due(db: DB) -> list[status.Product]:
                 p["latest"],
             )
             continue
+        db.run(
+            "UPDATE products SET new_at = COALESCE(new_at, ?) WHERE id = ? AND latest = ?",
+            runs.now(),
+            p["id"],
+            p["latest"],
+        )
         due.append(prod)
     return due
 
@@ -274,9 +282,12 @@ def _mail(db: DB, s: Settings, run_id: int, due: list[status.Product]) -> str:
     count = f"{len(due)} new firmware release{'s' if len(due) != 1 else ''}"
     subject = f"Firmwatch: {count}"
     cover = coverage(db, run_id)
+    ids = {p.row["id"] for p in due}
+    outstanding = [p for p in status.products(db) if p.behind and p.row["id"] not in ids]
     html = ENV.get_template("mail.html").render(
         d=design.mail("firmwatch"),
         due=due,
+        outstanding=outstanding,
         coverage=cover,
         link=c.link,
         subject=subject,
@@ -284,7 +295,10 @@ def _mail(db: DB, s: Settings, run_id: int, due: list[status.Product]) -> str:
     )
     text = "\n".join(
         [subject, ""]
+        + ["New releases:"]
         + [f"{p.row['name']}: {p.row['latest']}  {p.row['url']}" for p in due]
+        + (["", "Still outstanding:"] if outstanding else [])
+        + [f"{p.row['name']}: {p.row['latest']}, {len(p.behind)} behind" for p in outstanding]
         + [""]
         + cover
     )

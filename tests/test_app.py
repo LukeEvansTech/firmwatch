@@ -647,3 +647,34 @@ def test_the_prometheus_latest_reader_takes_the_newest_label_and_fails_on_none(m
     seen["q"] = [{"latest": "unknown"}]
     with pytest.raises(ValueError):
         sweep.installed.latest("http://prometheus.example.test", "q", "dotted")
+
+
+def test_new_releases_show_on_the_page_and_the_mail_lists_what_is_still_outstanding(
+    env, monkeypatch
+):
+    _, db, state = env
+    for name, value in (("SMTP_HOST", "mail.example.test"), ("MAIL_FROM", "a@example.test")):
+        monkeypatch.setenv(f"FIRMWATCH_{name}", value)
+    monkeypatch.setenv("FIRMWATCH_MAIL_TO", "b@example.test")
+    s = config.load()
+    mailed = []
+    monkeypatch.setattr(sweep.mail, "send", lambda *a, **k: mailed.append(a[5:7]) or "sent")
+    bmc(db)  # behind from day one: never announced, so it is outstanding
+    gateway = product(
+        name="Gateway OS", reader="supermicro", component="bmc", url="https://vendor.example/gw"
+    )
+    store.add(db, gateway)  # no installed version: new, but nothing to compare
+    state["installed"]["fw_info"] = {"node-a": "1.0"}
+    state["latest"] |= {"Board X BMC": "1.1", "Gateway OS": "2.0"}
+    sweep.run(db, s)
+    state["latest"]["Gateway OS"] = "2.1"
+    sweep.run(db, s)
+    [(html, text)] = mailed
+    assert "New releases" in html and "Still outstanding" in html
+    assert text.index("Gateway OS") < text.index("Still outstanding:") < text.index("Board X BMC")
+    new = {p.row["name"]: p.new for p in status.products(db)}
+    assert new == {"Board X BMC": False, "Gateway OS": True}
+    monkeypatch.setattr(sweep, "run", lambda *a, **k: None)
+    page = TestClient(create_app(s, db), base_url=BASE).get("/").text
+    assert "New, no installed version to compare" in page and "Gateway OS" in page
+    assert page.count('badge ok">New') == 1

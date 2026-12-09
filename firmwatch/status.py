@@ -7,11 +7,14 @@ current; a version the scheme cannot read is "Unknown", never older.
 
 from __future__ import annotations
 
+import datetime as dt
 from dataclasses import dataclass, field
 
 from fieldkit.db import DB
 
 from . import versions
+
+NEW_DAYS = 7  # how long an announced release keeps its New badge
 
 # state -> (label, badge tone)
 STATES = {
@@ -61,6 +64,12 @@ class Device:
 class Product:
     row: dict
     devices: list[Device] = field(default_factory=list)
+
+    @property
+    def new(self) -> bool:
+        """The latest version was announced in the last NEW_DAYS days."""
+        since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=NEW_DAYS)
+        return (self.row.get("new_at") or "") >= since.strftime("%Y-%m-%d %H:%M:%S")
 
     @property
     def behind(self) -> list[Device]:

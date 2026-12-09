@@ -14,7 +14,7 @@ Key = tuple
 _DOTTED = re.compile(r"v?(\d+(?:\.\d+)*)")
 _LETTERED = re.compile(r"v?(\d+(?:\.\d+)*)([a-z]?)")
 _PREFIXED = re.compile(r"([A-Z0-9]*[A-Z])(\d+)")
-_HOTFIX = re.compile(r"(.+?)(?:_(\d+))?")
+_HOTFIX = re.compile(r"(.+?)(?:[_p](\d+))?")
 _RELEASE = re.compile(r"(.+?)(?:-(alpha|beta|rc)\.?(\d+)?)?")
 _STAGES = {"alpha": 0, "beta": 1, "rc": 2, None: 3}
 
@@ -47,7 +47,7 @@ def prefixed(v: str) -> Key | None:
 
 
 def hotfix(v: str) -> Key | None:
-    """OPNsense: ``26.7.6`` < ``26.7.6_3`` < ``26.7.10``."""
+    """OPNsense: ``26.7.6`` < ``26.7.6_3`` < ``26.7.10``; the exporter writes ``_3`` as ``p3``."""
     m = _HOTFIX.fullmatch(v.strip())
     base = dotted(m.group(1)) if m else None
     return None if m is None or base is None else (base, int(m.group(2) or 0))

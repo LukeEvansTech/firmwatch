@@ -24,12 +24,14 @@ Once a day, for each product:
    file can be deleted there by hand. Supermicro Download buttons are supported: use a filename
    pattern such as `BMC_.*{version}` and Firmwatch resolves the matching button's item ID.
 4. **Alert** once per new version per product, when a device may need it: one Pushover alert
-   per product and one mail per check.
+   per product and one mail per check, listing the new releases and then what is still
+   outstanding.
 
 A product can also be set to "Not read" when its vendor shows versions only behind a sign-in or
 a script: it is listed with its link and never alerts.
 
-Pages: **Updates** (what is behind, newest release first; a release can be skipped on one
+Pages: **Updates** (what is behind, newest release first, with a New badge for a week after a
+release is announced, and new releases with no installed version to compare above it; a release can be skipped on one
 device with a reason, until a newer one comes; one row per device, by host; a version can be set
 by hand while a source lags behind a flash), **Devices** (every device against
 its product's latest), **Products** (one form per product), **Files** (every version kept, with uploads), **Runs**.

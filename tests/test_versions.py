@@ -32,6 +32,8 @@ FIX = Path(__file__).parent / "fixtures"
         ("hotfix", "26.7.6_3", "26.7.6", True),
         ("hotfix", "26.7.10", "26.7.6_3", True),
         ("hotfix", "26.7.6", "26.7.6_1", False),
+        ("hotfix", "26.7.11", "26.7.10p2", True),
+        ("hotfix", "26.7.10p2", "26.7.10_1", True),
         ("hotfix", "undefined", "26.7.6", None),
         ("release", "27.0.0-RC.1", "27.0.0-BETA.1", True),
         ("release", "27.0.0", "27.0.0-RC.1", True),  # the final release beats its candidates
