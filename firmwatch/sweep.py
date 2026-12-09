@@ -17,8 +17,8 @@ import urllib.error
 from pathlib import Path
 
 from fieldkit import design, mail, net, notify, runs
-from fieldkit.llm import LLM
 from fieldkit.db import DB
+from fieldkit.llm import LLM
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from . import files, installed, notes, sources, status, versions

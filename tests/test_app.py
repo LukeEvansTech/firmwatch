@@ -690,22 +690,29 @@ def test_release_notes_keep_only_changes_quoted_from_the_vendor_texts(env, monke
     pid = bmc(db)
     state["latest"]["Board X BMC"] = "1.2"
     state["installed"]["fw_info"] = {"node-a": "1.2"}
-    readme = b"Board X BMC 1.2\r\nInstall with the flash tool.\r\nFixed fan speed after a reboot.\r\n"
+    readme = (
+        b"Board X BMC 1.2\r\nInstall with the flash tool.\r\nFixed fan speed after a reboot.\r\n"
+    )
     package = io.BytesIO()
     with zipfile.ZipFile(package, "w") as z:
         z.writestr("pkg/Readme.txt", readme)
         z.writestr("pkg/firmware.bin", b"\x00" * 64)
     p = db.one("SELECT * FROM products WHERE id = ?", pid)
-    files.save(db, s.common.db_path.parent, p, "1.2", "boardx-1.2.zip", "vendor", [package.getvalue()])
+    files.save(
+        db, s.common.db_path.parent, p, "1.2", "boardx-1.2.zip", "vendor", [package.getvalue()]
+    )
     page = "<html><script>x</script><p>Version 1.2 adds Redfish event logs.</p></html>"
     monkeypatch.setattr(notes.sources, "fetch", lambda url: page)
     asked = []
 
-    def answer(_db, _model, prompt, *a, **k):
+    def answer(_db, _model, prompt, *_a, **_k):
         asked.append(prompt)
         return {
             "changes": [
-                {"change": "Fan speed is right after a reboot.", "quote": "Fixed fan speed after  a reboot"},
+                {
+                    "change": "Fan speed is right after a reboot.",
+                    "quote": "Fixed fan speed after  a reboot",
+                },
                 {"change": "Adds Redfish event logs.", "quote": "adds Redfish event logs"},
                 {"change": "Doubles the speed.", "quote": "twice as fast"},  # not in any text
             ]

@@ -39,16 +39,16 @@ by the self-hosted model from the vendor page and the documents in the file, eac
 
 ## Settings
 
-| Variable                                                          | Default         | Meaning                                                        |
-| ----------------------------------------------------------------- | --------------- | -------------------------------------------------------------- |
-| `FIRMWATCH_DATA`                                                  | `./data`        | Where the database and the kept files live                     |
-| `FIRMWATCH_SCHEDULE`                                              | `0 6 * * *`     | When the daily check runs (cron)                               |
-| `FIRMWATCH_TZ`                                                    | `Europe/London` | Time zone of the schedule                                      |
-| `FIRMWATCH_PROMETHEUS_URL`                                        | none            | Prometheus to read installed versions from                     |
-| `FIRMWATCH_PUBLIC_URL`, `FIRMWATCH_ALLOWED_HOSTS`                 | none            | Hostnames the pages answer to; with neither, only this machine |
-| `FIRMWATCH_SMTP_HOST`, `FIRMWATCH_MAIL_FROM`, `FIRMWATCH_MAIL_TO` | none            | The mail; off when unset                                       |
-| `FIRMWATCH_LLM_URL`, `FIRMWATCH_LLM_KEY`, `FIRMWATCH_LLM_MODEL` | none, none, `claude` | The model for release notes (OpenAI-compatible); off when unset |
-| `APPRISE_URLS`                                                    | none            | Alert channels (Pushover); off when unset                      |
+| Variable                                                          | Default              | Meaning                                                         |
+| ----------------------------------------------------------------- | -------------------- | --------------------------------------------------------------- |
+| `FIRMWATCH_DATA`                                                  | `./data`             | Where the database and the kept files live                      |
+| `FIRMWATCH_SCHEDULE`                                              | `0 6 * * *`          | When the daily check runs (cron)                                |
+| `FIRMWATCH_TZ`                                                    | `Europe/London`      | Time zone of the schedule                                       |
+| `FIRMWATCH_PROMETHEUS_URL`                                        | none                 | Prometheus to read installed versions from                      |
+| `FIRMWATCH_PUBLIC_URL`, `FIRMWATCH_ALLOWED_HOSTS`                 | none                 | Hostnames the pages answer to; with neither, only this machine  |
+| `FIRMWATCH_SMTP_HOST`, `FIRMWATCH_MAIL_FROM`, `FIRMWATCH_MAIL_TO` | none                 | The mail; off when unset                                        |
+| `FIRMWATCH_LLM_URL`, `FIRMWATCH_LLM_KEY`, `FIRMWATCH_LLM_MODEL`   | none, none, `claude` | The model for release notes (OpenAI-compatible); off when unset |
+| `APPRISE_URLS`                                                    | none                 | Alert channels (Pushover); off when unset                       |
 
 The rest are fieldkit's common settings (`config.Common`).
 
