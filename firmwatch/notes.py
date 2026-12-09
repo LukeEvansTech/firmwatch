@@ -110,6 +110,18 @@ def gather(db: DB, data: Path, p, version: str) -> list[tuple[str, str]]:
                 texts.append(("Vendor page", found))
         except Exception as e:  # pylint: disable=broad-exception-caught
             log.warning("notes: %s vendor page: %s", p["name"], type(e).__name__)
+    if notes_url := p["notes_url"]:
+        url = notes_url.replace("{version}", version)
+        try:
+            # A page made for this version is all about it; a shared page is cut to the version.
+            if "{version}" in notes_url:
+                found = sources.page_text(sources.fetch(url))[:TEXT_LIMIT]
+            else:
+                found = vendor_text(url, version)
+            if found:
+                texts.append(("Release notes page", found))
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            log.warning("notes: %s release notes page: %s", p["name"], type(e).__name__)
     for f in db.all(
         "SELECT * FROM files WHERE product_id = ? AND version = ? ORDER BY saved", p["id"], version
     ):

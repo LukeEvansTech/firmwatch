@@ -35,7 +35,7 @@ release is announced, and new releases with no installed version to compare abov
 device with a reason, until a newer one comes; one row per device, by host; a version can be set
 by hand while a source lags behind a flash), **Devices** (every device against
 its product's latest), **Products** (one form per product), **Files** (every version kept, with uploads, and each version's release notes: what it changes, summarised
-by the self-hosted model from the vendor page and the documents in the file, each change shown with the words it came from), **Runs**.
+by the self-hosted model from the vendor page, the product's release notes page if it has one, and the documents in the file, each change shown with the words it came from), **Runs**.
 
 ## Settings
 

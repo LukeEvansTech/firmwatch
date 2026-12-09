@@ -41,6 +41,7 @@ FIELDS = (
     "version_label",
     "installed",
     "file",
+    "notes_url",
 )
 
 SCHEMA = runs.SCHEMA + llm_cache.SCHEMA + """
@@ -123,6 +124,7 @@ def migrate(c: sqlite3.Connection) -> None:
     add_column(c, "products", "file_error", "TEXT")
     # Added in 0.9.0: when the latest version was announced, for the New badge.
     add_column(c, "products", "new_at", "TEXT")
+    add_column(c, "products", "notes_url", "TEXT NOT NULL DEFAULT ''")
 
 
 _LABEL = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -184,6 +186,10 @@ def check(p: dict) -> None:
             re.compile(rule.replace("{version}", "x"))
         except re.error as e:
             raise Refused(f"The file pattern is not a valid regular expression ({e.msg}).") from e
+    if notes := p.get("notes_url", ""):
+        u = urlsplit(notes)
+        if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password:
+            raise Refused("The release notes page must be an http or https address, no user.")
     if p["query"]:
         if not (_LABEL.fullmatch(p["device_label"]) and _LABEL.fullmatch(p["version_label"])):
             raise Refused("A query needs the labels naming the device and the version.")
@@ -229,6 +235,8 @@ def change(db: DB, product_id: int, rev: int, sent: dict) -> None:
             sets += ", devices_read = NULL, devices_error = NULL"
         if "file" in changed:
             sets += ", file_error = NULL"
+        if "notes_url" in changed:  # notes read without that page are written again
+            c.execute("DELETE FROM notes WHERE product_id = ?", (product_id,))
         try:
             c.execute(
                 f"UPDATE products SET {sets}, rev = rev + 1 WHERE id = ? AND rev = ?",
