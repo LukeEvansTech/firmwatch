@@ -253,6 +253,11 @@ def test_pages_forms_health_and_metrics(env, monkeypatch):
         f"/products/{pid}", data={"rev": rev, "installed": "x"}, follow_redirects=False
     )
     assert ok.status_code == 303
+    # Products are folded; the one just applied opens again.
+    folded = f'<details class="fold" id="p{pid}" >'
+    assert folded in client.get("/products").text
+    back = client.get(ok.headers["location"]).text
+    assert folded not in back and f'id="p{pid}" open>' in back
     assert client.post(f"/products/{pid}", data={"rev": rev, "installed": "y"}).status_code == 409
     assert client.post("/products", data={"name": "", "reader": "none"}).status_code == 400
     body = client.get("/metrics").text

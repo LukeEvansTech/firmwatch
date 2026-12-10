@@ -157,6 +157,7 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             rows=db.all("SELECT * FROM products ORDER BY name"),
             readers=store.READERS,
             schemes=list(versions.SCHEMES),
+            opened=request.query_params.get("open", ""),  # the product a form just went back to
         )
 
     data = s.common.db_path.parent
@@ -247,7 +248,7 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             return refused(request, str(e) if isinstance(e, store.Refused) else "Bad form.")
         except store.Stale:
             return refused(request, STALE, 409)
-        return RedirectResponse(f"/products#p{product_id}", status_code=303)
+        return RedirectResponse(f"/products?open={product_id}#p{product_id}", status_code=303)
 
     @app.post("/products/{product_id}/remove", dependencies=writes)
     def remove_product(request: Request, product_id: int, rev: int = Form(...)):
