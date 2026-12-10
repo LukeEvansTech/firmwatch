@@ -2,5 +2,5 @@ fastapi
 uvicorn
 jinja2
 python-multipart
-fieldkit[web] @ git+https://github.com/LukeEvansTech/fieldkit@v0.32.2
+fieldkit[web] @ git+https://github.com/LukeEvansTech/fieldkit@v0.32.4
 pypdf

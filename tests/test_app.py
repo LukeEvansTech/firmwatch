@@ -770,6 +770,17 @@ def test_a_release_notes_page_is_read_and_setting_one_writes_the_notes_again(env
         store.change(db, pid, rev + 1, {"notes_url": "ftp://vendor.example.test/notes"})
 
 
+def test_the_updates_count_is_one_per_device_behind(env, monkeypatch):
+    s, db, state = env
+    bmc(db)
+    state["latest"]["Board X BMC"] = "1.1"
+    state["installed"]["fw_info"] = {"node-a": "1.0", "node-b": "1.0", "node-c": "1.1"}
+    sweep.run(db, s, notify_on=False)
+    monkeypatch.setattr(sweep, "run", lambda *a, **k: None)
+    page = TestClient(create_app(s, db), base_url=BASE).get("/").text
+    assert 'Updates <b class="num">2</b>' in page
+
+
 def test_no_model_means_no_notes_and_a_failed_call_is_asked_again(env, monkeypatch):
     s, db, state = env
     bmc(db)
