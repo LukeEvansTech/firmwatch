@@ -50,7 +50,7 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             "sign_out_url": s.common.sign_out_url,
             "running": runs.busy(db),
             "last": db.one("SELECT * FROM runs ORDER BY id DESC LIMIT 1"),
-            "behind_count": sum(1 for p in all_products if p.behind),
+            "behind_count": sum(len(p.behind) for p in all_products),  # one per row on the page
             "failed": [p for p in all_products if p.row["error"] or p.row["devices_error"]],
             "states": status.STATES,
         }
