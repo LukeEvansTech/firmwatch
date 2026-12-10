@@ -52,9 +52,12 @@
 {% endmacro %}
 {% block main %}
 <h1>Products</h1>
+<section class="panel">
+  <header><h2>{{ rows | length }} products</h2></header>
 {% for p in rows %}
-<section class="panel" id="p{{ p['id'] }}">
-  <header><h2>{{ p["name"] }}</h2></header>
+<details class="fold" id="p{{ p['id'] }}" {% if opened == p['id'] | string %}open{% endif %}>
+  <summary><strong>{{ p["name"] }}</strong> {{ readers[p["reader"]] }}</summary>
+  <div class="body">
   <form class="pad" method="post" action="/products/{{ p['id'] }}">
     <input type="hidden" name="rev" value="{{ p['rev'] }}" />
     {{ fields(p, readers, schemes) }}
@@ -64,13 +67,17 @@
     <input type="hidden" name="rev" value="{{ p['rev'] }}" />
     <div class="row"><button class="btn" type="submit">Remove {{ p["name"] }}</button></div>
   </form>
-</section>
+  </div>
+</details>
 {% endfor %}
-<section class="panel" id="add">
-  <header><h2>Add a product</h2></header>
+</section>
+<section class="panel">
+<details class="fold" id="add" {% if opened == "add" %}open{% endif %}>
+  <summary><strong>Add a product</strong></summary>
   <form class="pad" method="post" action="/products">
     {{ fields({"name": "", "reader": "none", "url": "", "component": "", "pattern": "", "scheme": "dotted", "query": "", "device_label": "", "version_label": "", "installed": "", "file": "", "notes_url": ""}, readers, schemes) }}
     <div class="row"><button class="btn" type="submit">Add product</button></div>
   </form>
+</details>
 </section>
 {% endblock %}
