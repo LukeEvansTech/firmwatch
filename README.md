@@ -37,6 +37,11 @@ by hand while a source lags behind a flash), **Devices** (every device against
 its product's latest), **Products** (one form per product), **Files** (every version kept, with uploads, and each version's release notes: what it changes, summarised
 by the self-hosted model from the vendor page, the product's release notes page if it has one, and the documents in the file, each change shown with the words it came from), **Runs**.
 
+The iPhone app reads the same standing as JSON under `/api/v1` (`updates`, `products`, `status`,
+`runs`). It changes nothing the app watches or keeps; its one write is a phone adding or removing
+itself for alerts (`/api/v1/devices/{token}`). It has no sign-in of its own, so it must sit behind
+the same gateway as the pages.
+
 ## Settings
 
 | Variable                                                          | Default              | Meaning                                                         |

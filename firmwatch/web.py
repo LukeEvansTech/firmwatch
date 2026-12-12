@@ -11,7 +11,7 @@ from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from fieldkit import design, guard, metrics, runs, scheduler
+from fieldkit import api, design, guard, metrics, runs, scheduler
 from fieldkit.db import DB
 
 from . import db as store
@@ -274,6 +274,7 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             "file_fetches_failed": sum(1 for p in prods if p.row["file_error"]),
         }
 
+    phone(app, db, s)
     metrics.mount(
         app, "firmwatch", s.common.version, lambda: runs.last_success(db, sweep.DELIVERED), gauges
     )
@@ -285,6 +286,77 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
         if has_products and scheduler.missed(s.schedule, s.common.timezone, runs.last_started(db)):
             threading.Thread(target=sweep.run, args=(db, s, "start"), daemon=True).start()
     return app
+
+
+def _state(key: str) -> dict:
+    label, tone = status.STATES[key]
+    return {"state": key, "state_label": label, "tone": tone or "plain"}
+
+
+def _product(p: status.Product) -> dict:
+    """A product as the phone reads it: the same standing the pages show, already worded."""
+    row = p.row
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        **_state(p.state),
+        "new": p.new,
+        "latest": row["latest"] or None,
+        "first_seen_at": api.iso(row["latest_since"]),
+        "checked_at": api.iso(row["checked"]),
+        "error": row["error"] or None,
+        "devices_error": row["devices_error"] or None,
+        "url": row["url"] or None,
+        "devices": [
+            {
+                "name": d.name,
+                "host": d.host or "Typed",
+                "part": d.part,
+                "installed": d.installed,
+                **_state(d.state),
+                "skip": d.skip or None,
+                "by_hand": d.by_hand or None,
+                "reads": d.reads or None,
+            }
+            for d in p.devices
+        ],
+    }
+
+
+def phone(app: FastAPI, db: DB, s: Settings) -> None:
+    """The JSON the phone app reads, from ``status`` like the pages. It changes nothing here:
+    the one write is fieldkit's own, a phone adding or removing itself for alerts
+    (``/api/v1/devices/{token}``). Sign-in is the gateway's, as for the pages."""
+    api.mount(
+        app,
+        name="firmwatch",
+        version=s.common.version,
+        db=db,
+        next_run=lambda: scheduler.next_time(s.schedule, s.common.timezone),
+        delivered=sweep.DELIVERED,
+        items=("item", "items"),  # a run counts versions, devices, files and notes together
+    )
+
+    @app.get("/api/v1/updates")
+    def updates_json() -> dict:
+        """The Updates page: products with a device behind, newest release first, then the
+        new releases with no installed version to compare."""
+        prods = status.products(db)
+        behind = sorted(
+            (p for p in prods if p.behind), key=lambda p: p.row["latest_since"] or "", reverse=True
+        )
+        return {
+            "devices_behind": sum(len(p.behind) for p in prods),
+            "behind": [_product(p) for p in behind],
+            "new": [_product(p) for p in prods if p.new and not p.behind and p.state != "current"],
+        }
+
+    @app.get("/api/v1/products")
+    def products_json(request: Request) -> dict:
+        n = api.page_number(request)
+        prods = status.products(db)
+        shown = prods[(n - 1) * api.PER_PAGE : n * api.PER_PAGE]
+        return api.paged([_product(p) for p in shown], n, len(prods))
 
 
 STALE = "This product was changed or removed since the page was opened. Nothing was saved."

@@ -798,3 +798,38 @@ def test_no_model_means_no_notes_and_a_failed_call_is_asked_again(env, monkeypat
     sweep.run(db, s, notify_on=False)
     sweep.run(db, s, notify_on=False)
     assert len(calls) == 2 and not notes.for_page(db)  # no answer is stored, so asked again
+
+
+def test_the_phone_reads_what_the_pages_show(env):
+    s, db, state = env
+    bmc(db)
+    state["latest"]["Board X BMC"] = "1.1"
+    state["installed"]["fw_info"] = {"node-a slot1": "1.0", "node-b": "1.1"}
+    sweep.run(db, s, notify_on=False)
+    client = TestClient(create_app(s, db), base_url=BASE)
+
+    got = client.get("/api/v1/updates").json()
+    assert got["devices_behind"] == 1 and got["new"] == []
+    (board,) = got["behind"]
+    assert (board["state_label"], board["tone"], board["latest"]) == ("Behind", "bad", "1.1")
+    assert board["first_seen_at"].endswith("Z") and board["url"] == "https://vendor.example/bmc"
+    assert [
+        (d["host"], d["part"], d["installed"], d["state_label"], d["tone"])
+        for d in board["devices"]
+    ] == [
+        ("node-a", "slot1", "1.0", "Behind", "bad"),
+        ("node-b", "", "1.1", "Up to date", "ok"),
+    ]
+
+    page = client.get("/api/v1/products").json()
+    assert page["total"] == 1 and page["items"] == [board]
+    assert client.get("/api/v1/products?page=x").json() == {
+        "error": "Page must be a whole number from 1."
+    }
+    assert client.get("/api/v1/status").json()["name"] == "firmwatch"
+    assert client.get("/api/v1/runs").json()["total"] == 1
+    token = "ab" * 32  # the one write: a phone adds and removes itself for alerts
+    assert (
+        client.put(f"/api/v1/devices/{token}", json={"environment": "sandbox"}).status_code == 204
+    )
+    assert client.delete(f"/api/v1/devices/{token}").status_code == 204
