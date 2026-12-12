@@ -324,8 +324,9 @@ def _product(p: status.Product) -> dict:
 
 
 def phone(app: FastAPI, db: DB, s: Settings) -> None:
-    """The JSON the phone app reads, from ``status`` like the pages. Read-only: the phone has
-    no writes yet. Sign-in is the gateway's, as for the pages."""
+    """The JSON the phone app reads, from ``status`` like the pages. It changes nothing here:
+    the one write is fieldkit's own, a phone adding or removing itself for alerts
+    (``/api/v1/devices/{token}``). Sign-in is the gateway's, as for the pages."""
     api.mount(
         app,
         name="firmwatch",
@@ -333,7 +334,7 @@ def phone(app: FastAPI, db: DB, s: Settings) -> None:
         db=db,
         next_run=lambda: scheduler.next_time(s.schedule, s.common.timezone),
         delivered=sweep.DELIVERED,
-        items=("product", "products"),
+        items=("item", "items"),  # a run counts versions, devices, files and notes together
     )
 
     @app.get("/api/v1/updates")

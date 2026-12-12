@@ -828,3 +828,8 @@ def test_the_phone_reads_what_the_pages_show(env):
     }
     assert client.get("/api/v1/status").json()["name"] == "firmwatch"
     assert client.get("/api/v1/runs").json()["total"] == 1
+    token = "ab" * 32  # the one write: a phone adds and removes itself for alerts
+    assert (
+        client.put(f"/api/v1/devices/{token}", json={"environment": "sandbox"}).status_code == 204
+    )
+    assert client.delete(f"/api/v1/devices/{token}").status_code == 204

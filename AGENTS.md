@@ -13,7 +13,7 @@ holds what the code does not say.
   (`corrections`) replaces a device's reading only while the source still reads the value it was
   set against, so a lagging source (vSphere after a live flash) cannot hide a later change. Products and their form
   writes: `db.py`. Pages: `web.py` and `templates/`. The iPhone app's JSON: `web.phone`
-  (`/api/v1`, read-only, from `status` like the pages; shapes and errors are fieldkit's `api`). The scheduler, storage helpers, mail,
+  (`/api/v1`, from `status` like the pages, no write but fieldkit's device registration; shapes and errors are fieldkit's `api`). The scheduler, storage helpers, mail,
   alerts, guard and metrics come from `fieldkit`; change them there, not here.
 - Deployed on the talos-cluster (`kubernetes/apps/custom/firmwatch`), which alerts on
   `firmwatch_last_success_timestamp_seconds` from `GET /metrics`. The cluster runs the image of
