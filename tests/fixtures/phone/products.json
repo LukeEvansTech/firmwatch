@@ -1,0 +1,226 @@
+{
+  "items": [
+    {
+      "id": 1,
+      "name": "Board X BMC",
+      "state": "behind",
+      "state_label": "Behind",
+      "tone": "bad",
+      "new": false,
+      "latest": "1.4.2",
+      "first_seen_at": "2026-01-02T08:00:00Z",
+      "checked_at": "2026-01-02T08:00:00Z",
+      "error": null,
+      "devices_error": null,
+      "url": "https://vendor.example/board-x-bmc",
+      "devices": [
+        {
+          "name": "node-a",
+          "host": "node-a",
+          "part": "",
+          "installed": "1.4.2",
+          "state": "current",
+          "state_label": "Up to date",
+          "tone": "ok",
+          "skip": null,
+          "by_hand": null,
+          "reads": null
+        },
+        {
+          "name": "node-b",
+          "host": "node-b",
+          "part": "",
+          "installed": "1.3.9",
+          "state": "behind",
+          "state_label": "Behind",
+          "tone": "bad",
+          "skip": null,
+          "by_hand": null,
+          "reads": null
+        },
+        {
+          "name": "node-c",
+          "host": "node-c",
+          "part": "",
+          "installed": "1.3.9",
+          "state": "skipped",
+          "state_label": "Skipped",
+          "tone": "plain",
+          "skip": "Waiting for the vendor to fix fan control.",
+          "by_hand": null,
+          "reads": null
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Camera hub",
+      "state": "failed",
+      "state_label": "Check failed",
+      "tone": "bad",
+      "new": false,
+      "latest": null,
+      "first_seen_at": null,
+      "checked_at": "2026-01-02T08:00:00Z",
+      "error": "no version on the page",
+      "devices_error": null,
+      "url": "https://vendor.example/camera-hub",
+      "devices": [
+        {
+          "name": "",
+          "host": "Typed",
+          "part": "",
+          "installed": "2.0.1",
+          "state": "failed",
+          "state_label": "Check failed",
+          "tone": "bad",
+          "skip": null,
+          "by_hand": null,
+          "reads": null
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Drive D7 SSD",
+      "state": "current",
+      "state_label": "Up to date",
+      "tone": "ok",
+      "new": false,
+      "latest": "9.0.3",
+      "first_seen_at": "2026-01-02T08:00:00Z",
+      "checked_at": "2026-01-02T08:00:00Z",
+      "error": null,
+      "devices_error": null,
+      "url": "https://vendor.example/drive-d7-ssd",
+      "devices": [
+        {
+          "name": "node-a sda",
+          "host": "node-a",
+          "part": "sda",
+          "installed": "9.0.3",
+          "state": "current",
+          "state_label": "Up to date",
+          "tone": "ok",
+          "skip": null,
+          "by_hand": null,
+          "reads": null
+        },
+        {
+          "name": "node-a sdb",
+          "host": "node-a",
+          "part": "sdb",
+          "installed": "9.0.3",
+          "state": "current",
+          "state_label": "Up to date",
+          "tone": "ok",
+          "skip": null,
+          "by_hand": "Flashed live; the source reads the old version until a restart.",
+          "reads": "9.0.1"
+        },
+        {
+          "name": "node-b sda",
+          "host": "node-b",
+          "part": "sda",
+          "installed": "9.0.3",
+          "state": "current",
+          "state_label": "Up to date",
+          "tone": "ok",
+          "skip": null,
+          "by_hand": null,
+          "reads": null
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Label printer",
+      "state": "not-read",
+      "state_label": "Not read",
+      "tone": "plain",
+      "new": false,
+      "latest": null,
+      "first_seen_at": null,
+      "checked_at": null,
+      "error": null,
+      "devices_error": null,
+      "url": null,
+      "devices": []
+    },
+    {
+      "id": 2,
+      "name": "Rack PDU network card",
+      "state": "behind",
+      "state_label": "Behind",
+      "tone": "bad",
+      "new": false,
+      "latest": "3.1.0",
+      "first_seen_at": "2026-01-02T08:00:00Z",
+      "checked_at": "2026-01-02T08:00:00Z",
+      "error": null,
+      "devices_error": null,
+      "url": "https://vendor.example/rack-pdu-network-card",
+      "devices": [
+        {
+          "name": "pdu-1",
+          "host": "pdu-1",
+          "part": "",
+          "installed": "3.0.4",
+          "state": "behind",
+          "state_label": "Behind",
+          "tone": "bad",
+          "skip": null,
+          "by_hand": null,
+          "reads": null
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Router R5",
+      "state": "no-devices",
+      "state_label": "Installed not read",
+      "tone": "warn",
+      "new": false,
+      "latest": "5.6.1",
+      "first_seen_at": "2026-01-02T08:00:00Z",
+      "checked_at": "2026-01-02T08:00:00Z",
+      "error": null,
+      "devices_error": null,
+      "url": "https://vendor.example/router-r5",
+      "devices": []
+    },
+    {
+      "id": 4,
+      "name": "Switch S24",
+      "state": "current",
+      "state_label": "Up to date",
+      "tone": "ok",
+      "new": false,
+      "latest": "7.2.0",
+      "first_seen_at": "2026-01-02T08:00:00Z",
+      "checked_at": "2026-01-02T08:00:00Z",
+      "error": null,
+      "devices_error": null,
+      "url": "https://vendor.example/switch-s24",
+      "devices": [
+        {
+          "name": "",
+          "host": "Typed",
+          "part": "",
+          "installed": "7.2.0",
+          "state": "current",
+          "state_label": "Up to date",
+          "tone": "ok",
+          "skip": null,
+          "by_hand": null,
+          "reads": null
+        }
+      ]
+    }
+  ],
+  "page": 1,
+  "pages": 1,
+  "per_page": 50,
+  "total": 7
+}

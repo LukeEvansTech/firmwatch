@@ -851,3 +851,11 @@ def test_the_phone_reads_what_the_pages_show(env):
         client.put(f"/api/v1/devices/{token}", json={"environment": "sandbox"}).status_code == 204
     )
     assert client.delete(f"/api/v1/devices/{token}").status_code == 204
+
+
+@pytest.mark.usefixtures("env")
+def test_push_test_says_when_no_phone_is_signed_up(capsys):
+    from firmwatch.__main__ import main  # pylint: disable=import-outside-toplevel
+
+    assert main(["push-test"]) == 0
+    assert capsys.readouterr().out.startswith("No alert sent")

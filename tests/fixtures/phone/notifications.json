@@ -1,0 +1,18 @@
+{
+  "items": [
+    {
+      "id": 1,
+      "sent_at": "2026-01-02T08:00:00Z",
+      "title": "New firmware: Router R5",
+      "body": "5.6.1",
+      "open": "products/5",
+      "link": null,
+      "state_label": "Sent",
+      "tone": "ok"
+    }
+  ],
+  "page": 1,
+  "pages": 1,
+  "per_page": 50,
+  "total": 1
+}
