@@ -360,6 +360,8 @@ def phone(app: FastAPI, db: DB, s: Settings) -> None:
         next_run=lambda: scheduler.next_time(s.schedule, s.common.timezone),
         delivered=sweep.DELIVERED,
         items=ITEMS,  # a run counts versions, devices, files and notes together
+        noun="check",
+        doing="Checking",
     )
 
     @app.get("/api/v1/updates")

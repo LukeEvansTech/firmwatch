@@ -69,12 +69,12 @@
   },
   "last_success_at": "2026-01-02T08:00:00Z",
   "next_run_at": "2026-01-02T08:00:00Z",
-  "title": "Last run partial",
+  "title": "Last check partial",
   "tone": "warn",
   "note": null,
   "lines": [
     {
-      "label": "Last run",
+      "label": "Last check",
       "value": "Partial: 1 of 7 sources failed",
       "at": "2026-01-02T08:00:00Z",
       "tone": "warn"
@@ -86,7 +86,7 @@
       "tone": "plain"
     },
     {
-      "label": "Next run",
+      "label": "Next check",
       "value": null,
       "at": "2026-01-02T08:00:00Z",
       "tone": "plain"
