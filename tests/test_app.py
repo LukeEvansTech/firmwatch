@@ -253,6 +253,7 @@ def test_pages_forms_health_and_metrics(env, monkeypatch):
     db.run("UPDATE products SET error = 'no version on the page' WHERE id = ?", pid)
     for path in ("/", "/runs"):
         assert "Board X BMC: no version on the page" in client.get(path).text, path
+    assert "Check now" in client.get("/runs").text and "Run now" not in client.get("/runs").text
     db.run("UPDATE products SET error = '' WHERE id = ?", pid)
     rev = db.one("SELECT rev FROM products WHERE id = ?", pid)["rev"]
     ok = client.post(

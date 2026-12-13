@@ -235,6 +235,8 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
         tz=s.common.timezone,
         items=ITEMS,
         columns=[("Alerts", "alerts")],
+        noun="check",  # the page's words: "Check now", "Last check", as on the app's own pages
+        doing="Checking",
         context=lambda request: chrome("runs"),
         status=lambda request: chrome("runs")["status_extra"],  # the failed products, as elsewhere
     )

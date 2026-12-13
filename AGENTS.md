@@ -25,9 +25,8 @@ holds what the code does not say.
 
 ## Different from the family on purpose
 
-- **The command and the scheduler's job are `check`, not `sweep`.** The app checks versions; the
-  word is on the pages, in the mail and in the cluster's job. The button's path is the shared
-  `/runs/now`.
+- **The run is a "check"** (the command, the scheduler's job, the Runs page's words): the app
+  checks versions. The button's path is the shared `/runs/now`.
 - **Products carry their own baseline** (`products.latest`, `products.alerted`) instead of the
   library's seen table. A product has one current version, compared by its scheme; a pulled
   release that comes back, and the first read after a source changes, must not alert, which a
