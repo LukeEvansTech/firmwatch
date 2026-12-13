@@ -280,8 +280,6 @@ def deliver(db: DB, s: Settings, run_id: int, due: list[status.Product]) -> str:
             collapse=f"product-{p['id']}",
         )
         results.append(pushed)
-        # shortcut: the answer is the alert channel's alone, so with only the phone app set up
-        # a release is pushed again each check; mark it here once the library says a phone took it
         if "sent" in (pushed, mailed):  # retrying would repeat what already arrived
             db.run(
                 "UPDATE products SET alerted = ? WHERE id = ? AND latest = ?",
