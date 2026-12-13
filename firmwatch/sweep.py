@@ -266,8 +266,22 @@ def deliver(db: DB, s: Settings, run_id: int, due: list[status.Product]) -> str:
         )
         facts.append("file kept" if kept else "no file kept")
         title, body, button = notify.compose("New firmware", p["name"], facts, "release")
-        pushed = notify.send(c.apprise_urls, title, body, p["url"], button)
+        # one call for the alert channel, the phone and the history; a tap opens the product,
+        # and a later release of the same product replaces this alert on the phone
+        pushed = notify.send(
+            c.apprise_urls,
+            title,
+            body,
+            p["url"],
+            button,
+            db=db,
+            common=c,
+            open=f"products/{p['id']}",
+            collapse=f"product-{p['id']}",
+        )
         results.append(pushed)
+        # shortcut: the answer is the alert channel's alone, so with only the phone app set up
+        # a release is pushed again each check; mark it here once the library says a phone took it
         if "sent" in (pushed, mailed):  # retrying would repeat what already arrived
             db.run(
                 "UPDATE products SET alerted = ? WHERE id = ? AND latest = ?",
@@ -306,6 +320,8 @@ def _mail(db: DB, s: Settings, run_id: int, due: list[status.Product]) -> str:
         + [""]
         + cover
     )
-    return mail.send(
+    result = mail.send(
         c.smtp_host, c.smtp_port, c.mail_from, c.mail_to, subject, html, text, None, "Firmwatch"
     )
+    notify.keep(db, subject, "", result, link=c.link("/"))  # the mail is in the history too
+    return result
