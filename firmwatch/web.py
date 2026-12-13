@@ -3,7 +3,6 @@ plain form post that checks it came from these pages and answers 303."""
 
 from __future__ import annotations
 
-import datetime as dt
 import threading
 from pathlib import Path
 
@@ -11,7 +10,7 @@ from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from fieldkit import api, design, guard, metrics, runs, scheduler
+from fieldkit import api, design, guard, metrics, pages, runs, scheduler
 from fieldkit.db import DB
 
 from . import db as store
@@ -21,37 +20,45 @@ from .config import Settings
 HERE = Path(__file__).parent
 
 
-def ago(stamp: str | None) -> str:
-    if not stamp:
-        return "never"
-    secs = (dt.datetime.now(dt.UTC) - runs.parse(stamp).replace(tzinfo=dt.UTC)).total_seconds()
-    for size, unit in ((86400, "day"), (3600, "hour"), (60, "minute")):
-        if secs >= size:
-            n = int(secs // size)
-            return f"{n} {unit}{'s' if n != 1 else ''} ago"
-    return "just now"
+TABS = [
+    ("updates", "Updates", "/"),
+    ("devices", "Devices", "/devices"),
+    ("products", "Products", "/products"),
+    ("files", "Files", "/files"),
+    ("runs", "Runs", "/runs"),
+]
 
 
 def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = False) -> FastAPI:
     db = opened or store.open_db(s.common.db_path)
     app = FastAPI(title="firmwatch", docs_url=None, redoc_url=None)
     tpl = Jinja2Templates(directory=HERE / "templates")
-    tpl.env.filters["ago"] = ago
     design.mount(app)
+    pages.register(tpl.env, "firmwatch", TABS, tz=s.common.timezone)
     guard.warn_if_open(s.hosts)
     app.add_middleware(guard.HostGuard, hosts=s.hosts)
     writes = [Depends(guard.same_origin)]
 
     def page(request: Request, name: str, nav: str, code: int = 200, **ctx):
         all_products = ctx.pop("all_products", None) or status.products(db)
+        behind = sum(len(p.behind) for p in all_products)
         base = {
             "nav": nav,
             "version": s.common.version,
             "sign_out_url": s.common.sign_out_url,
             "running": runs.busy(db),
             "last": db.one("SELECT * FROM runs ORDER BY id DESC LIMIT 1"),
-            "behind_count": sum(len(p.behind) for p in all_products),  # one per row on the page
-            "failed": [p for p in all_products if p.row["error"] or p.row["devices_error"]],
+            # one per row on the Updates page; no number beside the tab when nothing is behind
+            "counts": {"updates": behind} if behind else {},
+            "status_extra": [
+                (
+                    "bad",
+                    f"{p.row['name']}: "
+                    + (p.row["error"] or f"installed versions not read: {p.row['devices_error']}"),
+                )
+                for p in all_products
+                if p.row["error"] or p.row["devices_error"]
+            ],
             "states": status.STATES,
         }
         return tpl.TemplateResponse(request, name, base | ctx, status_code=code)
