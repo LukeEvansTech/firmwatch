@@ -35,9 +35,6 @@ holds what the code does not say.
   above the status line that names each failed product, because Updates, not Runs, is the page
   that is kept open. The shared pages (Runs, Notifications, 404) keep the library's layout.
 - **The phone's own routes are in `web.py`** (`web.phone`): three short routes do not make a module.
-- **The product form writes its fields that carry a help line as plain markup.** The shared field
-  macros give such a field an ID made from its name, and this form is on the page once per
-  product. Move them when the macros take an ID.
 - **`tests/fixtures/phone` is the phone app's source for its fixtures.** A change to the phone's
   JSON is made here first (`FIXTURES=write python -m pytest tests/test_phone.py`), then copied
   to the phone app.
