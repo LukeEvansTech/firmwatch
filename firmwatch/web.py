@@ -27,6 +27,7 @@ TABS = [
     ("products", "Products", "/products"),
     ("files", "Files", "/files"),
     ("runs", "Runs", "/runs"),
+    ("alerts", "Notifications", "/notifications"),
 ]
 
 
@@ -237,6 +238,7 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
         context=lambda request: chrome("runs"),
         status=lambda request: chrome("runs")["status_extra"],  # the failed products, as elsewhere
     )
+    pages.notifications_page(app, tpl, db=db, context=lambda request: chrome("alerts"))
     # The command and the scheduler's job stay "check"; the button's path is the shared one.
     pages.run_now(
         app, start=lambda trigger: runs.begin(db, lambda t: bool(sweep.run(db, s, t)), trigger)

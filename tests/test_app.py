@@ -52,7 +52,8 @@ def env(tmp_path, monkeypatch):
             raise ValueError("the query found no device with both labels")
         return v
 
-    def push(_urls, title, *_a, **_k):
+    def push(_urls, title, *_a, **k):
+        state["sent_with"] = k
         if state["push"] == "sent":
             state["pushed"].append(title)
         return state["push"]
@@ -319,6 +320,14 @@ def test_a_release_that_went_by_mail_is_not_sent_again_when_the_push_failed(env,
     sweep.run(db, s)
     sweep.run(db, s)
     assert mailed == ["Firmwatch: 1 new firmware release"]
+    # the alert names the product for the phone, and the mail is kept in the history
+    pid = db.one("SELECT id FROM products")["id"]
+    assert state["sent_with"]["open"] == f"products/{pid}"
+    assert state["sent_with"]["db"] is db and state["sent_with"]["common"] is s.common
+    client = TestClient(create_app(s, db), base_url=BASE)
+    kept = client.get("/api/v1/notifications").json()["items"]
+    assert [n["title"] for n in kept] == ["Firmwatch: 1 new firmware release"]
+    assert "Firmwatch: 1 new firmware release" in client.get("/notifications").text
 
 
 def test_an_optional_group_that_did_not_match_is_skipped():
