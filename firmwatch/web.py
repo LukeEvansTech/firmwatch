@@ -6,7 +6,7 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Form, Request
+from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
@@ -380,6 +380,14 @@ def phone(app: FastAPI, db: DB, s: Settings) -> None:
         prods = status.products(db)
         shown = prods[(n - 1) * api.PER_PAGE : n * api.PER_PAGE]
         return api.paged([_product(p) for p in shown], n, len(prods))
+
+    @app.get("/api/v1/products/{product_id}")
+    def product_json(product_id: int) -> dict:
+        """One product, for a tapped alert (``open`` is ``products/<id>``)."""
+        for p in status.products(db):
+            if p.row["id"] == product_id:
+                return _product(p)
+        raise HTTPException(404, "No product has that number.")
 
 
 STALE = "This product was changed or removed since the page was opened. Nothing was saved."

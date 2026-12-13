@@ -1,0 +1,15 @@
+{
+  "id": 5,
+  "name": "Router R5",
+  "state": "no-devices",
+  "state_label": "Installed not read",
+  "tone": "warn",
+  "new": false,
+  "latest": "5.6.1",
+  "first_seen_at": "2026-01-02T08:00:00Z",
+  "checked_at": "2026-01-02T08:00:00Z",
+  "error": null,
+  "devices_error": null,
+  "url": "https://vendor.example/router-r5",
+  "devices": []
+}

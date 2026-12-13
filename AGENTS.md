@@ -35,7 +35,7 @@ holds what the code does not say.
 - **"Check now" is in the top bar of the app's own pages** (Updates, Devices, Products, Files),
   above the status line that names each failed product, because Updates, not Runs, is the page
   that is kept open. The shared pages (Runs, Notifications, 404) keep the library's layout.
-- **The phone's own routes are in `web.py`** (`web.phone`): two routes do not make a module.
+- **The phone's own routes are in `web.py`** (`web.phone`): three short routes do not make a module.
 - **The product form writes its fields that carry a help line as plain markup.** The shared field
   macros give such a field an ID made from its name, and this form is on the page once per
   product. Move them when the macros take an ID.
