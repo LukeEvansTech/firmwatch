@@ -14,13 +14,34 @@ holds what the code does not say.
   set against, so a lagging source (vSphere after a live flash) cannot hide a later change. Products and their form
   writes: `db.py`. Pages: `web.py` and `templates/`. The iPhone app's JSON: `web.phone`
   (`/api/v1`, from `status` like the pages, no write but fieldkit's device registration; shapes and errors are fieldkit's `api`). The scheduler, storage helpers, mail,
-  alerts, guard and metrics come from `fieldkit`; change them there, not here.
+  alerts, guard and metrics come from `fieldkit`, and so do the page shell, the form and badge
+  macros, the Runs and Notifications pages and the 404 page (`pages`); change them there, not here.
 - Deployed on the talos-cluster (`kubernetes/apps/custom/firmwatch`), which alerts on
   `firmwatch_last_success_timestamp_seconds` from `GET /metrics`. The cluster runs the image of
   the latest `v*` tag: a merge to `main` deploys nothing until a tag is pushed and the pin is
   bumped.
 - Before pushing: `python -m pytest -q`, then black, isort, flake8, pylint, ruff and mypy with
   the configs in `.github/linters/`.
+
+## Different from the family on purpose
+
+- **The command and the scheduler's job are `check`, not `sweep`.** The app checks versions; the
+  word is on the pages, in the mail and in the cluster's job. The button's path is the shared
+  `/runs/now`.
+- **Products carry their own baseline** (`products.latest`, `products.alerted`) instead of the
+  library's seen table. A product has one current version, compared by its scheme; a pulled
+  release that comes back, and the first read after a source changes, must not alert, which a
+  set of seen keys cannot say.
+- **"Check now" is in the top bar of the app's own pages** (Updates, Devices, Products, Files),
+  above the status line that names each failed product, because Updates, not Runs, is the page
+  that is kept open. The shared pages (Runs, Notifications, 404) keep the library's layout.
+- **The phone's own routes are in `web.py`** (`web.phone`): two routes do not make a module.
+- **The product form writes its fields that carry a help line as plain markup.** The shared field
+  macros give such a field an ID made from its name, and this form is on the page once per
+  product. Move them when the macros take an ID.
+- **`tests/fixtures/phone` is the phone app's source for its fixtures.** A change to the phone's
+  JSON is made here first (`FIXTURES=write python -m pytest tests/test_phone.py`), then copied
+  to the phone app.
 
 ## Review rules
 
