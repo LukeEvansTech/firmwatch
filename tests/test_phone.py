@@ -14,7 +14,8 @@ from firmwatch.web import create_app
 from test_app import env, product  # noqa: F401  # pylint: disable=unused-import
 
 FIXTURES = Path(__file__).parent / "fixtures" / "phone"
-NAMES = ("updates", "products", "status", "runs", "notifications")
+# "product" is the route a tapped alert opens: one product by its number
+NAMES = ("updates", "products", "product", "status", "runs", "notifications")
 WHEN = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 TOOK = re.compile(r'"seconds": [\d.]+')
 PATTERN = {"reader": "pattern", "pattern": r"(\d+\.\d+\.\d+)"}
@@ -83,7 +84,7 @@ def test_the_phone_fixtures_are_the_routes_answers(env):  # noqa: F811
     invented(db, s, state)
     client = TestClient(create_app(s, db), base_url="https://firmwatch.example.test")
     for name in NAMES:
-        got = client.get(f"/api/v1/{name}")
+        got = client.get("/api/v1/products/5" if name == "product" else f"/api/v1/{name}")
         assert got.status_code == 200, name
         # the times and durations are the run's own: compared as one fixed moment and length
         text = WHEN.sub("2026-01-02T08:00:00Z", json.dumps(got.json(), indent=2)) + "\n"
@@ -92,3 +93,4 @@ def test_the_phone_fixtures_are_the_routes_answers(env):  # noqa: F811
         if os.environ.get("FIXTURES") == "write":
             path.write_text(text, encoding="utf-8")
         assert text == path.read_text(encoding="utf-8"), name
+    assert client.get("/api/v1/products/99").status_code == 404
