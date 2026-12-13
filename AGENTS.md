@@ -42,9 +42,10 @@ holds what the code does not say.
   `versions.py`, each with tests; never compare version strings directly.
 - **The first read of a product is a baseline.** It is recorded and announced to nobody; so is
   the first read after its source changes.
-- **Do not add evasion of bot checks** (browser automation to pass a check, spoofed agents,
-  captcha solving). A page that refuses a plain fetch or needs a script is a failed check, or
-  a product set to "Not read".
+- **A refused page may be worked around** (owner's decision, 2026-12-13):
+  a browser's handshake or User-Agent, a rendered browser, proxy rotation and captcha solving
+  are all allowed for a page that refuses a plain fetch or needs a script. Use the lightest one
+  that works. A page that stays unread is a failed check, or a product set to "Not read".
 - **Every scheduled pipeline alerts on the age of its last success**, not on errors or liveness.
 - **Forms:** every write names the product it acts on and carries its `rev`; the stale check is
   part of the write (`BEGIN IMMEDIATE` read-compare-write, or a conditional statement); only
