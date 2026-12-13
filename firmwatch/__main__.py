@@ -3,6 +3,7 @@
 python -m firmwatch serve                 # pages on :8080 plus the scheduled check
 python -m firmwatch check [--no-notify]   # one check now
 python -m firmwatch import FILE.json      # add products from a list; existing names are skipped
+python -m firmwatch push-test             # one test alert to every phone signed up for alerts
 """
 
 from __future__ import annotations
@@ -12,6 +13,8 @@ import json
 import logging
 import os
 import sys
+
+from fieldkit import push
 
 from . import config, sweep
 from .db import FIELDS, Refused, add, open_db
@@ -23,6 +26,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("serve")
     sub.add_parser("check").add_argument("--no-notify", action="store_true")
     sub.add_parser("import").add_argument("file")
+    sub.add_parser("push-test")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     s = config.load()
@@ -35,6 +39,9 @@ def main(argv: list[str] | None = None) -> int:
 
         app = create_app(s, db, start_scheduler=True)
         uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8080")))  # nosec B104
+        return 0
+    if a.cmd == "push-test":
+        print(push.report(push.test(db, s.common)))
         return 0
     if a.cmd == "import":
         with open(a.file, encoding="utf-8") as f:

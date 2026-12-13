@@ -1,0 +1,101 @@
+{
+  "name": "firmwatch",
+  "version": "0.0.0-dev",
+  "api": 1,
+  "running": false,
+  "last_run": {
+    "id": 1,
+    "trigger": "schedule",
+    "started_at": "2026-01-02T08:00:00Z",
+    "finished_at": "2026-01-02T08:00:00Z",
+    "status": "partial",
+    "listings": 12,
+    "alerts": "nothing new",
+    "error": null,
+    "sources": [
+      {
+        "name": "Board X BMC",
+        "count": 1,
+        "error": null,
+        "seconds": 0.0,
+        "partial": false
+      },
+      {
+        "name": "Camera hub",
+        "count": null,
+        "error": "no version on the page",
+        "seconds": 0.0,
+        "partial": false
+      },
+      {
+        "name": "Drive D7 SSD",
+        "count": 1,
+        "error": null,
+        "seconds": 0.0,
+        "partial": false
+      },
+      {
+        "name": "Installed versions",
+        "count": 7,
+        "error": null,
+        "seconds": 0.0,
+        "partial": false
+      },
+      {
+        "name": "Rack PDU network card",
+        "count": 1,
+        "error": null,
+        "seconds": 0.0,
+        "partial": false
+      },
+      {
+        "name": "Router R5",
+        "count": 1,
+        "error": null,
+        "seconds": 0.0,
+        "partial": false
+      },
+      {
+        "name": "Switch S24",
+        "count": 1,
+        "error": null,
+        "seconds": 0.0,
+        "partial": false
+      }
+    ],
+    "state_label": "Partial",
+    "tone": "warn",
+    "summary": "12 items read, 1 of 7 sources failed."
+  },
+  "last_success_at": "2026-01-02T08:00:00Z",
+  "next_run_at": "2026-01-02T08:00:00Z",
+  "title": "Last run partial",
+  "tone": "warn",
+  "note": null,
+  "lines": [
+    {
+      "label": "Last run",
+      "value": "Partial: 1 of 7 sources failed",
+      "at": "2026-01-02T08:00:00Z",
+      "tone": "warn"
+    },
+    {
+      "label": "Last delivered",
+      "value": null,
+      "at": "2026-01-02T08:00:00Z",
+      "tone": "plain"
+    },
+    {
+      "label": "Next run",
+      "value": null,
+      "at": "2026-01-02T08:00:00Z",
+      "tone": "plain"
+    },
+    {
+      "label": "Version",
+      "value": "0.0.0-dev",
+      "at": null,
+      "tone": "plain"
+    }
+  ]
+}

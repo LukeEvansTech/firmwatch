@@ -1,0 +1,86 @@
+{
+  "devices_behind": 2,
+  "behind": [
+    {
+      "id": 1,
+      "name": "Board X BMC",
+      "state": "behind",
+      "state_label": "Behind",
+      "tone": "bad",
+      "new": false,
+      "latest": "1.4.2",
+      "first_seen_at": "2026-01-02T08:00:00Z",
+      "checked_at": "2026-01-02T08:00:00Z",
+      "error": null,
+      "devices_error": null,
+      "url": "https://vendor.example/board-x-bmc",
+      "devices": [
+        {
+          "name": "node-a",
+          "host": "node-a",
+          "part": "",
+          "installed": "1.4.2",
+          "state": "current",
+          "state_label": "Up to date",
+          "tone": "ok",
+          "skip": null,
+          "by_hand": null,
+          "reads": null
+        },
+        {
+          "name": "node-b",
+          "host": "node-b",
+          "part": "",
+          "installed": "1.3.9",
+          "state": "behind",
+          "state_label": "Behind",
+          "tone": "bad",
+          "skip": null,
+          "by_hand": null,
+          "reads": null
+        },
+        {
+          "name": "node-c",
+          "host": "node-c",
+          "part": "",
+          "installed": "1.3.9",
+          "state": "skipped",
+          "state_label": "Skipped",
+          "tone": "plain",
+          "skip": "Waiting for the vendor to fix fan control.",
+          "by_hand": null,
+          "reads": null
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Rack PDU network card",
+      "state": "behind",
+      "state_label": "Behind",
+      "tone": "bad",
+      "new": false,
+      "latest": "3.1.0",
+      "first_seen_at": "2026-01-02T08:00:00Z",
+      "checked_at": "2026-01-02T08:00:00Z",
+      "error": null,
+      "devices_error": null,
+      "url": "https://vendor.example/rack-pdu-network-card",
+      "devices": [
+        {
+          "name": "pdu-1",
+          "host": "pdu-1",
+          "part": "",
+          "installed": "3.0.4",
+          "state": "behind",
+          "state_label": "Behind",
+          "tone": "bad",
+          "skip": null,
+          "by_hand": null,
+          "reads": null
+        }
+      ]
+    }
+  ],
+  "new": []
+}
