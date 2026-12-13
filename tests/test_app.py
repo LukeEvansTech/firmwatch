@@ -269,6 +269,8 @@ def test_pages_forms_health_and_metrics(env, monkeypatch):
     body = client.get("/metrics").text
     assert "firmwatch_products_behind 1" in body
     assert "firmwatch_last_success_timestamp_seconds 0" not in body
+    # the metrics every app shares, read from the run ledger and the schedule
+    assert "fieldkit_run_last_items" in body and "fieldkit_schedule_interval_seconds" in body
     assert client.get("/health").json()["ok"] is True
 
 
