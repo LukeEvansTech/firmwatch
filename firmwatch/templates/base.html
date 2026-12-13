@@ -1,7 +1,7 @@
 {% extends "fieldkit_base.html" %}{% import "fieldkit_page.html" as fkp %}
 {% block head %}{% if running %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
 {% block action %}
-<form method="post" action="/check">
+<form method="post" action="/runs/now">
   <button class="btn" type="submit"{% if running %} disabled{% endif %}>Check now</button>
 </form>
 {% endblock %}

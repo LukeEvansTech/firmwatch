@@ -248,6 +248,11 @@ def test_pages_forms_health_and_metrics(env, monkeypatch):
         assert client.get(path).status_code == 200, path
     assert "node-a" in client.get("/").text
     assert "prometheus.example.test" not in client.get("/products").text
+    # a product whose check failed is named on every status line, the shared Runs page's too
+    db.run("UPDATE products SET error = 'no version on the page' WHERE id = ?", pid)
+    for path in ("/", "/runs"):
+        assert "Board X BMC: no version on the page" in client.get(path).text, path
+    db.run("UPDATE products SET error = '' WHERE id = ?", pid)
     rev = db.one("SELECT rev FROM products WHERE id = ?", pid)["rev"]
     ok = client.post(
         f"/products/{pid}", data={"rev": rev, "installed": "x"}, follow_redirects=False
@@ -271,8 +276,8 @@ def test_only_our_hosts_are_answered_and_a_cross_site_write_is_refused(env, monk
     monkeypatch.setattr(sweep, "run", lambda *a, **k: None)
     client = TestClient(create_app(s, db), base_url=BASE)
     assert TestClient(create_app(s, db)).get("/").status_code == 400  # Host: testserver
-    assert client.post("/check", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
-    assert client.post("/check", follow_redirects=False).status_code == 303
+    assert client.post("/runs/now", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+    assert client.post("/runs/now", follow_redirects=False).status_code == 303
 
 
 def test_devices_from_a_failed_installed_read_are_never_up_to_date(env):
@@ -514,6 +519,10 @@ def test_upload_download_and_a_name_that_cannot_leave_its_folder(env, monkeypatc
     got = client.get(f"/files/{f['id']}/{f['name']}")
     assert got.content == b"bios" and "attachment" in got.headers["content-disposition"]
     assert client.get(f"/files/{f['id']}/other.zip").status_code == 404
+    # a browser gets the shared 404 page, with the way back to the files
+    lost = client.get(f"/files/{f['id']}/other.zip", headers={"Accept": "text/html"})
+    assert lost.status_code == 404 and "That file is not kept here." in lost.text
+    assert 'href="/files"' in lost.text
     assert client.post(f"/products/{pid}/files", data={"version": ""}).status_code == 400
     store.remove(db, pid, 1)
     assert "Removed products" in client.get("/files").text  # every version is kept

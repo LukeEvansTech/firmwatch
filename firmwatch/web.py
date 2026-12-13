@@ -6,7 +6,7 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Form, HTTPException, Request
+from fastapi import Depends, FastAPI, Form, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
@@ -18,6 +18,7 @@ from . import files, notes, status, sweep, versions
 from .config import Settings
 
 HERE = Path(__file__).parent
+ITEMS = ("item", "items")  # what a run counts: versions and devices read
 
 
 TABS = [
@@ -39,10 +40,11 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
     app.add_middleware(guard.HostGuard, hosts=s.hosts)
     writes = [Depends(guard.same_origin)]
 
-    def page(request: Request, name: str, nav: str, code: int = 200, **ctx):
-        all_products = ctx.pop("all_products", None) or status.products(db)
+    def chrome(nav: str, all_products=None) -> dict:
+        """What the base page reads on every page: the tabs' count and the status line."""
+        all_products = all_products or status.products(db)
         behind = sum(len(p.behind) for p in all_products)
-        base = {
+        return {
             "nav": nav,
             "version": s.common.version,
             "sign_out_url": s.common.sign_out_url,
@@ -61,6 +63,9 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             ],
             "states": status.STATES,
         }
+
+    def page(request: Request, name: str, nav: str, code: int = 200, **ctx):
+        base = chrome(nav, ctx.pop("all_products", None))
         return tpl.TemplateResponse(request, name, base | ctx, status_code=code)
 
     @app.get("/", response_class=HTMLResponse)
@@ -169,6 +174,9 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
 
     data = s.common.db_path.parent
 
+    def gone():
+        return pages.not_found("That file is not kept here.", "Open the files", "/files")
+
     @app.get("/files", response_class=HTMLResponse)
     def files_page(request: Request):
         kept: dict[int | None, list] = {}
@@ -187,7 +195,7 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
     def download(file_id: int, name: str):
         row = db.one("SELECT * FROM files WHERE id = ? AND name = ?", file_id, name)
         if row is None or not files.path(data, row).is_file():
-            raise HTTPException(404)
+            raise gone()
         return FileResponse(files.path(data, row), filename=row["name"])
 
     @app.post("/products/{product_id}/files", dependencies=writes)
@@ -214,21 +222,25 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
     def delete_file(file_id: int):
         row = db.one("SELECT product_id FROM files WHERE id = ?", file_id)
         if row is None or not files.delete(db, data, file_id):
-            raise HTTPException(404)
+            raise gone()
         return RedirectResponse(f"/files#p{row['product_id'] or ''}", status_code=303)
 
-    @app.get("/runs", response_class=HTMLResponse)
-    def runs_page(request: Request):
-        rows = db.all("SELECT * FROM runs ORDER BY id DESC LIMIT 60")
-        cover = {r["id"]: sweep.coverage(db, r["id"]) for r in rows}
-        return page(
-            request,
-            "runs.html",
-            "runs",
-            rows=rows,
-            cover=cover,
-            next_at=scheduler.next_time(s.schedule, s.common.timezone),
-        )
+    pages.errors(app, tpl, version=s.common.version)
+    pages.runs_page(
+        app,
+        tpl,
+        db=db,
+        schedule=s.schedule,
+        tz=s.common.timezone,
+        items=ITEMS,
+        columns=[("Alerts", "alerts")],
+        context=lambda request: chrome("runs"),
+        status=lambda request: chrome("runs")["status_extra"],  # the failed products, as elsewhere
+    )
+    # The command and the scheduler's job stay "check"; the button's path is the shared one.
+    pages.run_now(
+        app, start=lambda trigger: runs.begin(db, lambda t: bool(sweep.run(db, s, t)), trigger)
+    )
 
     def refused(request: Request, why: str, code: int = 400):
         return page(request, "refused.html", "products", code=code, why=why)
@@ -264,11 +276,6 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
         except store.Stale:
             return refused(request, STALE, 409)
         return RedirectResponse("/products", status_code=303)
-
-    @app.post("/check", dependencies=writes)
-    def check_now():
-        threading.Thread(target=sweep.run, args=(db, s, "manual"), daemon=True).start()
-        return RedirectResponse("/runs", status_code=303)
 
     def gauges():
         prods = status.products(db)
@@ -341,7 +348,7 @@ def phone(app: FastAPI, db: DB, s: Settings) -> None:
         db=db,
         next_run=lambda: scheduler.next_time(s.schedule, s.common.timezone),
         delivered=sweep.DELIVERED,
-        items=("item", "items"),  # a run counts versions, devices, files and notes together
+        items=ITEMS,  # a run counts versions, devices, files and notes together
     )
 
     @app.get("/api/v1/updates")
