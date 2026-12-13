@@ -2,7 +2,7 @@
 {% block head %}{% if running %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
 {% block action %}
 <form method="post" action="/runs/now">
-  <button class="btn" type="submit"{% if running %} disabled{% endif %}>Check now</button>
+  {{ fkp.button("Check now", disabled=running) }}
 </form>
 {% endblock %}
 {% block status %}
