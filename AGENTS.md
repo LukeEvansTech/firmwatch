@@ -64,6 +64,8 @@ holds what the code does not say.
   are all allowed for a page that refuses a plain fetch or needs a script. Use the lightest one
   that works. A page that stays unread is a failed check, or a product set to "Not read".
 - **Every scheduled pipeline alerts on the age of its last success**, not on errors or liveness.
+  A check that crashes also says so at once ("Problem: the check crashed", the error's name
+  only), unless it was run with `--no-notify`; the failed run is in the shared metrics.
 - **Forms:** every write names the product it acts on and carries its `rev`; the stale check is
   part of the write (`BEGIN IMMEDIATE` read-compare-write, or a conditional statement); only
   fields the person changed are written; values are stored as given and refused when invalid;

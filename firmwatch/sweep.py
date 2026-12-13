@@ -94,6 +94,20 @@ def _run(db: DB, s: Settings, trigger: str, notify_on: bool) -> int:
     except Exception as e:  # pylint: disable=broad-exception-caught
         log.exception("check crashed")
         runs.finish(db, run_id, status="failed", error=type(e).__name__)
+        if notify_on:
+            # Says why at once; the cluster's alert on the age of the last success is the net
+            # under it. The error's name only: its message may quote a page or an address.
+            c = s.common
+            notify.send(
+                c.apprise_urls,
+                "Problem: the check crashed",
+                type(e).__name__,
+                c.link("/runs"),
+                "Open the runs",
+                db=db,
+                common=c,
+                collapse="check-crashed",
+            )
     return run_id
 
 
