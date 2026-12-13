@@ -534,6 +534,8 @@ def test_upload_download_and_a_name_that_cannot_leave_its_folder(env, monkeypatc
     assert "BIOS_2.8a.zip" in client.get("/files").text
     got = client.get(f"/files/{f['id']}/{f['name']}")
     assert got.content == b"bios" and "attachment" in got.headers["content-disposition"]
+    # A kept firmware file is a download, not a picture: no cache header of the app's own.
+    assert "cache-control" not in got.headers and got.headers["etag"]
     assert client.get(f"/files/{f['id']}/other.zip").status_code == 404
     # a browser gets the shared 404 page, with the way back to the files
     lost = client.get(f"/files/{f['id']}/other.zip", headers={"Accept": "text/html"})
@@ -890,3 +892,15 @@ def test_a_crashed_check_says_so_at_once_and_is_in_the_metrics(env, monkeypatch)
     assert 'fieldkit_run_last_status{status="failed"} 1' in body
     assert "fieldkit_run_last_failure_timestamp_seconds" in body
     assert state["pushed"] == []
+
+
+def test_design_files_are_asked_for_by_version_and_kept_by_the_browser(env):
+    s, db, _ = env
+    client = TestClient(create_app(s, db), base_url=BASE)
+    assert 'href="/design/app.css?v=' in client.get("/").text
+    got = client.get(
+        "/design/app.css?v=1.2.3"
+    )  # a released version; an unreleased one is asked for
+    assert got.headers["cache-control"] == "private, max-age=31536000, immutable"
+    again = client.get("/design/app.css?v=1.2.3", headers={"If-None-Match": got.headers["etag"]})
+    assert again.status_code == 304
