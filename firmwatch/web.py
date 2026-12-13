@@ -292,7 +292,14 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
 
     phone(app, db, s)
     metrics.mount(
-        app, "firmwatch", s.common.version, lambda: runs.last_success(db, sweep.DELIVERED), gauges
+        app,
+        "firmwatch",
+        s.common.version,
+        lambda: runs.last_success(db, sweep.DELIVERED),
+        gauges,
+        db=db,  # with the schedule, the fieldkit_* metrics every app shares
+        schedule=s.schedule,
+        tz=s.common.timezone,
     )
 
     if start_scheduler:
