@@ -42,7 +42,7 @@
         <td data-label="Delete">
           {% call fkp.fold("Delete…") %}
             <form method="post" action="/files/{{ f['id'] }}/delete">
-              <button class="btn" type="submit">Delete {{ f["name"] }} for good</button>
+              {{ fkp.button("Delete " ~ f["name"] ~ " for good") }}
             </form>
           {% endcall %}
         </td>
@@ -75,7 +75,7 @@
   <form class="pad" method="post" action="/products/{{ p['id'] }}/files" enctype="multipart/form-data">
     {{ fkp.text("version", "Version", p["latest"] or "", required=true, maxlength=60) }}
     {{ fkp.file("file", "File", required=true) }}
-    <div class="row"><button class="btn" type="submit">Upload</button></div>
+    <div class="row">{{ fkp.button("Upload") }}</div>
   </form>
 </section>
 {% endfor %}

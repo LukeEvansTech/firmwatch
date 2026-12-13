@@ -35,11 +35,11 @@
   <form class="pad" method="post" action="/products/{{ p['id'] }}">
     <input type="hidden" name="rev" value="{{ p['rev'] }}" />
     {{ fields(p, readers, schemes, "p" ~ p["id"]) }}
-    <div class="row"><button class="btn" type="submit">Apply</button></div>
+    <div class="row">{{ fkp.button("Apply") }}</div>
   </form>
   <form class="pad" method="post" action="/products/{{ p['id'] }}/remove">
     <input type="hidden" name="rev" value="{{ p['rev'] }}" />
-    <div class="row"><button class="btn" type="submit">Remove {{ p["name"] }}</button></div>
+    <div class="row">{{ fkp.button("Remove " ~ p["name"]) }}</div>
   </form>
 {% endcall %}
 {% endfor %}
@@ -49,7 +49,7 @@
 {% call fkp.fold("Add a product", open=(opened == "add")) %}
   <form class="pad" method="post" action="/products">
     {{ fields({"name": "", "reader": "none", "url": "", "component": "", "pattern": "", "scheme": "dotted", "query": "", "device_label": "", "version_label": "", "installed": "", "file": "", "notes_url": ""}, readers, schemes, "new") }}
-    <div class="row"><button class="btn" type="submit">Add product</button></div>
+    <div class="row">{{ fkp.button("Add product") }}</div>
   </form>
 {% endcall %}
 </section>
