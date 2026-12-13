@@ -5,6 +5,7 @@ Every device and product here is invented."""
 
 import io
 import os
+import re
 import ssl
 import urllib.error
 import zipfile
@@ -260,6 +261,9 @@ def test_pages_forms_health_and_metrics(env, monkeypatch):
         f"/products/{pid}", data={"rev": rev, "installed": "x"}, follow_redirects=False
     )
     assert ok.status_code == 303
+    # the form is on the page once per product and once to add: no ID is written twice
+    ids = re.findall(r' id="([^"]+)"', client.get("/products").text)
+    assert len(ids) == len(set(ids)) and f"p{pid}-url" in ids and "new-url" in ids
     # Products are folded; the one just applied opens again.
     folded = f'<span id="p{pid}"></span>\n<details class="fold">'
     assert folded in client.get("/products").text
