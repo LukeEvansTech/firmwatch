@@ -866,3 +866,27 @@ def test_push_test_says_when_no_phone_is_signed_up(capsys):
 
     assert main(["push-test"]) == 0
     assert capsys.readouterr().out.startswith("No alert sent")
+
+
+def test_a_crashed_check_says_so_at_once_and_is_in_the_metrics(env, monkeypatch):
+    s, db, state = env
+    bmc(db)
+
+    def broken(*_a, **_k):
+        raise RuntimeError("secret detail that must not be sent")
+
+    monkeypatch.setattr(sweep, "_installed", broken)
+    sent = []
+    monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: sent.append((a, k)) or "sent")
+    sweep.run(db, s, notify_on=False)  # a quiet check stays quiet
+    assert not sent
+    run_id = sweep.run(db, s)
+    assert db.one("SELECT status FROM runs WHERE id = ?", run_id)["status"] == "failed"
+    assert len(sent) == 1
+    args, kwargs = sent[0]
+    assert args[1:3] == ("Problem: the check crashed", "RuntimeError")
+    assert args[3].endswith("/runs") and kwargs["collapse"] == "check-crashed"
+    body = TestClient(create_app(s, db), base_url=BASE).get("/metrics").text
+    assert 'fieldkit_run_last_status{status="failed"} 1' in body
+    assert "fieldkit_run_last_failure_timestamp_seconds" in body
+    assert state["pushed"] == []
