@@ -65,4 +65,5 @@ python -m pytest -q
 python -m firmwatch import products.json   # a list of products, one object each
 python -m firmwatch check --no-notify
 python -m firmwatch serve
+python -m firmwatch push-test              # one test alert to every phone signed up
 ```
