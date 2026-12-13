@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Products{% endblock %}
 {% macro fields(p, readers, schemes) %}
-<label class="field">Name<input class="input" name="name" value="{{ p['name'] }}" required maxlength="120" /></label>
+{# The shared field macros give a field with help an id from its name, and this form repeats
+   once per product, so only the fields without help use them. #}
+{{ fkp.text("name", "Name", p["name"], required=true, maxlength=120) }}
 <label class="field"
   >How the latest version is read<select class="input" name="reader">
     {% for key, label in readers.items() %}<option value="{{ key }}" {% if p['reader'] == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
@@ -42,8 +44,8 @@
     >A Prometheus query returning one series per device. Leave empty to type the version below.</span
   ></label
 >
-<label class="field">Label naming the device<input class="input" name="device_label" value="{{ p['device_label'] }}" /></label>
-<label class="field">Label holding the version<input class="input" name="version_label" value="{{ p['version_label'] }}" /></label>
+{{ fkp.text("device_label", "Label naming the device", p["device_label"]) }}
+{{ fkp.text("version_label", "Label holding the version", p["version_label"]) }}
 <label class="field"
   >Installed version<input class="input" name="installed" value="{{ p['installed'] }}" /><span class="help"
     >Used when there is no query.</span
@@ -51,13 +53,13 @@
 >
 {% endmacro %}
 {% block main %}
-<h1>Products</h1>
+{{ fkp.page_head("Products", level=1) }}
 <section class="panel">
-  <header><h2>{{ rows | length }} products</h2></header>
+  {{ fkp.panel_head("Watched", rows | length, "product") }}
 {% for p in rows %}
-<details class="fold" id="p{{ p['id'] }}" {% if opened == p['id'] | string %}open{% endif %}>
-  <summary><strong>{{ p["name"] }}</strong> {{ readers[p["reader"]] }}</summary>
-  <div class="body">
+{# the anchor a saved product returns to; the fold itself stays the panel's own child #}
+<span id="p{{ p['id'] }}"></span>
+{% call fkp.fold(p["name"], open=(opened == p["id"] | string), badge=readers[p["reader"]]) %}
   <form class="pad" method="post" action="/products/{{ p['id'] }}">
     <input type="hidden" name="rev" value="{{ p['rev'] }}" />
     {{ fields(p, readers, schemes) }}
@@ -67,17 +69,16 @@
     <input type="hidden" name="rev" value="{{ p['rev'] }}" />
     <div class="row"><button class="btn" type="submit">Remove {{ p["name"] }}</button></div>
   </form>
-  </div>
-</details>
+{% endcall %}
 {% endfor %}
 </section>
 <section class="panel">
-<details class="fold" id="add" {% if opened == "add" %}open{% endif %}>
-  <summary><strong>Add a product</strong></summary>
+<span id="add"></span>
+{% call fkp.fold("Add a product", open=(opened == "add")) %}
   <form class="pad" method="post" action="/products">
     {{ fields({"name": "", "reader": "none", "url": "", "component": "", "pattern": "", "scheme": "dotted", "query": "", "device_label": "", "version_label": "", "installed": "", "file": "", "notes_url": ""}, readers, schemes) }}
     <div class="row"><button class="btn" type="submit">Add product</button></div>
   </form>
-</details>
+{% endcall %}
 </section>
 {% endblock %}

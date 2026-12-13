@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Runs{% endblock %}
 {% block main %}
-<h1>Runs</h1>
+{{ fkp.page_head("Runs", level=1) }}
 <section class="panel">
   <header><h2>Checks</h2><span class="muted">Next at <span class="num">{{ next_at.strftime("%H:%M on %d %b") }}</span></span></header>
   {% if rows %}

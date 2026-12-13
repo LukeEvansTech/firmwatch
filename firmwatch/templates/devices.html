@@ -1,14 +1,11 @@
 {% extends "base.html" %}
-{% from "_macros.html" import badge, source %}
+{% from "_macros.html" import source %}
 {% block title %}Devices{% endblock %}
 {% block main %}
-<h1>Devices</h1>
+{{ fkp.page_head("Devices", level=1) }}
 {% for p in products %}
 <section class="panel">
-  <header>
-    <h2>{{ p.row["name"] }}</h2>
-    {{ badge(states, p.state) }}
-  </header>
+  {% call fkp.panel_head(p.row["name"]) %}{{ fkp.badge(*states[p.state]) }}{% endcall %}
   <div class="pad">
     <dl class="facts">
       <dt>Latest</dt>
@@ -34,7 +31,7 @@
         <tr>
           <td>{{ d.name or "Typed on the product's form" }}</td>
           <td class="num" data-label="Installed">{{ d.installed }}</td>
-          <td data-label="State">{{ badge(states, d.state) }}{% if d.skip %} {{ d.skip }}{% endif %}{% if d.by_hand %} Set by hand (source reads {{ d.reads }}): {{ d.by_hand }}{% endif %}</td>
+          <td data-label="State">{{ fkp.badge(*states[d.state]) }}{% if d.skip %} {{ d.skip }}{% endif %}{% if d.by_hand %} Set by hand (source reads {{ d.reads }}): {{ d.by_hand }}{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -44,10 +41,7 @@
 </section>
 {% else %}
 <section class="panel">
-  <div class="state">
-    <h3>No products yet</h3>
-    <p class="muted"><a href="/products?open=add#add">Add a product</a> to start watching its firmware.</p>
-  </div>
+  {{ fkp.empty("No products yet", "Add a product to start watching its firmware.", "Add a product", "/products?open=add#add") }}
 </section>
 {% endfor %}
 {% endblock %}
