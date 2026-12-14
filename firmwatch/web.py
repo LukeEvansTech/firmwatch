@@ -253,6 +253,7 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
         # same number and name read it at another moment, so an old mail's link does not match
         now = f"{runs.now()}.{time.time_ns() % 10**9:09d}"  # to the nanosecond: one press's own
         with db.tx() as c:  # the check and the writes together: the product cannot change between
+            c.execute("BEGIN IMMEDIATE")
             same = c.execute(
                 "SELECT 1 FROM products WHERE id = ? AND latest = ? AND latest_since = ?",
                 (p.row["id"], version, fields.get("since", "")),
