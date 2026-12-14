@@ -16,11 +16,12 @@ import time
 import urllib.error
 from pathlib import Path
 
-from fieldkit import design, mail, net, notify, runs
+from fieldkit import design, mail, net, notify, pages, runs
 from fieldkit.db import DB
 from fieldkit.llm import LLM
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
+from . import db as store
 from . import files, installed, notes, sources, status, versions
 from .config import Settings
 
@@ -320,6 +321,18 @@ def _mail(db: DB, s: Settings, run_id: int, due: list[status.Product]) -> str:
         outstanding=outstanding,
         coverage=cover,
         link=c.link,
+        skip=lambda p: (
+            [
+                (
+                    f"Skip {p.row['latest']}",
+                    pages.mail_link(
+                        db, c, store.MAIL_PATH, product=p.row["id"], version=p.row["latest"]
+                    ),
+                )
+            ]
+            if p.behind
+            else []
+        ),
         subject=subject,
         heading=count,
     )

@@ -251,3 +251,21 @@ def remove(db: DB, product_id: int, rev: int) -> None:
         gone = c.execute("DELETE FROM products WHERE id = ? AND rev = ?", (product_id, rev))
         if gone.rowcount != 1:
             raise Stale()
+
+
+# The reason kept for a skip pressed in the mail, which has no room to ask why. Undo of a
+# press removes only skips with this reason, so one a person typed on the page stays.
+MAIL_SKIP = "Skipped from the mail."
+MAIL_PATH = "/mail/skip"
+
+
+def skip(db: DB, product_id: int, device: str, version: str, reason: str, saved: str) -> None:
+    db.run(
+        "INSERT OR REPLACE INTO skips (product_id, device, version, reason, saved)"
+        " VALUES (?, ?, ?, ?, ?)",
+        product_id,
+        device,
+        version,
+        reason,
+        saved,
+    )

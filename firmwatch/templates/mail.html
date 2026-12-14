@@ -3,12 +3,12 @@
   {{ m.section(d, "New releases") }}
   {% for p in due %}
     {% set facts = (p.behind | length ~ " behind") if p.behind else "installed version unknown" %}
-    {{ m.item_links(d, p.row["name"], link("/"), p.row["latest"], facts, "Open in Firmwatch", p.row["url"], "Vendor page") }}
+    {{ m.item_links(d, p.row["name"], link("/"), p.row["latest"], facts, "Open in Firmwatch", p.row["url"], "Vendor page", choices=skip(p)) }}
   {% endfor %}
   {% if outstanding %}
   {{ m.section(d, "Still outstanding") }}
   {% for p in outstanding %}
-    {{ m.row(d, p.row["name"], link("/"), p.row["latest"] ~ ", " ~ (p.behind | length) ~ " behind, out since " ~ (p.row["latest_since"] or "")[:10]) }}
+    {{ m.item_links(d, p.row["name"], link("/"), p.row["latest"], (p.behind | length) ~ " behind, out since " ~ (p.row["latest_since"] or "")[:10], "Open in Firmwatch", choices=skip(p)) }}
   {% endfor %}
   {% endif %}
   {{ m.end(d, coverage, link("/"), "Open Firmwatch") }}

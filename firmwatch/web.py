@@ -135,15 +135,7 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             return refused(request, "Say why this version is skipped.")
         if db.one("SELECT 1 FROM products WHERE id = ?", product_id) is None:
             return refused(request, STALE, 409)
-        db.run(
-            "INSERT OR REPLACE INTO skips (product_id, device, version, reason, saved)"
-            " VALUES (?, ?, ?, ?, ?)",
-            product_id,
-            device,
-            version,
-            reason,
-            runs.now(),
-        )
+        store.skip(db, product_id, device, version, reason, runs.now())
         return RedirectResponse("/", status_code=303)
 
     @app.post("/products/{product_id}/unskip", dependencies=writes)
@@ -240,6 +232,37 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
         context=lambda request: chrome("runs"),
         status=lambda request: chrome("runs")["status_extra"],  # the failed products, as elsewhere
     )
+
+    def mailed(fields: dict[str, str]) -> tuple[status.Product, str]:
+        """The product and version a link in the mail names. The link is signed, so both are
+        the app's own words; the product may have gone since."""
+        found = [p for p in status.products(db) if str(p.row["id"]) == fields.get("product")]
+        if not found:
+            raise HTTPException(404, "That product is no longer watched.")
+        return found[0], fields.get("version", "")
+
+    def mail_skip(fields: dict[str, str]) -> tuple[str, str, str]:
+        # Sets, never toggles: only a device still behind is skipped, so a second press, or
+        # one after a reason was typed on the page, changes nothing.
+        p, version = mailed(fields)
+        name = p.row["name"]
+        if p.row["latest"] != version:
+            return "Nothing skipped", f"{name} has moved on from {version}.", "/"
+        for d in p.behind:
+            store.skip(db, p.row["id"], d.name, version, store.MAIL_SKIP, runs.now())
+        return f"Skipped {version}", f"{name}: no device counts as behind for {version}.", "/"
+
+    def mail_unskip(fields: dict[str, str]) -> tuple[str, str, str]:
+        p, version = mailed(fields)
+        db.run(
+            "DELETE FROM skips WHERE product_id = ? AND version = ? AND reason = ?",
+            p.row["id"],
+            version,
+            store.MAIL_SKIP,
+        )
+        return "Counted as behind again", f"{p.row['name']} {version}", "/"
+
+    pages.mail_action(app, tpl, db=db, path=store.MAIL_PATH, act=mail_skip, undo=mail_unskip)
     pages.notifications_page(app, tpl, db=db, context=lambda request: chrome("alerts"))
     # The command and the scheduler's job stay "check"; the button's path is the shared one.
     pages.run_now(
