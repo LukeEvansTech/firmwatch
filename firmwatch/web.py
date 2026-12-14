@@ -260,6 +260,9 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             ).fetchone()
             if same is None:
                 return "Nothing skipped", f"{name} has moved on from {version}.", "/", {}
+            # shortcut: the devices behind were read just before the lock, so a read of installed
+            # versions landing in that instant is missed (a skip on a now-current device does
+            # nothing; a device newly behind still shows). Read them under the lock if it matters.
             mine = [
                 d.name
                 for d in p.behind
