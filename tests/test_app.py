@@ -3,6 +3,7 @@ Every device and product here is invented."""
 
 # pylint: disable=redefined-outer-name  # pytest fixtures
 
+import html
 import io
 import os
 import re
@@ -904,3 +905,52 @@ def test_design_files_are_asked_for_by_version_and_kept_by_the_browser(env):
     assert got.headers["cache-control"] == "private, max-age=31536000, immutable"
     again = client.get("/design/app.css?v=1.2.3", headers={"If-None-Match": got.headers["etag"]})
     assert again.status_code == 304
+
+
+def test_a_skip_pressed_in_the_mail_records_once_and_undo_puts_it_back(env, monkeypatch):
+    _, db, state = env
+    for name, value in (("SMTP_HOST", "mail.example.test"), ("MAIL_FROM", "a@example.test")):
+        monkeypatch.setenv(f"FIRMWATCH_{name}", value)
+    monkeypatch.setenv("FIRMWATCH_MAIL_TO", "b@example.test")
+    s = config.load()
+    mailed = []
+    monkeypatch.setattr(sweep.mail, "send", lambda *a, **k: mailed.append(a[5]) or "sent")
+    pid = bmc(db)
+    state["installed"]["fw_info"] = {"node-a": "1.0", "node-b": "1.0"}
+    state["latest"]["Board X BMC"] = "1.0"
+    sweep.run(db, s)
+    state["latest"]["Board X BMC"] = "1.1"
+    sweep.run(db, s)
+    link = html.unescape(
+        re.search(r'href="([^"]*/mail/skip\?[^"]*)"[^>]*>Skip 1\.1<', mailed[0]).group(1)
+    )
+    monkeypatch.setattr(sweep, "run", lambda *a, **k: None)
+    client = TestClient(create_app(s, db), base_url=BASE)
+    skips = "SELECT device, reason FROM skips WHERE product_id = ? ORDER BY device"
+
+    assert "Skipped 1.1" not in client.get(link).text and not db.all(skips, pid)  # not a press
+    press = {"sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate"}
+    press |= {"sec-fetch-dest": "document", "sec-fetch-user": "?1"}
+    first = client.get(link, headers=press)
+    assert "Skipped 1.1" in first.text and "Undo" in first.text
+    assert [tuple(r) for r in db.all(skips, pid)] == [
+        ("node-a", "Skipped from the mail."),
+        ("node-b", "Skipped from the mail."),
+    ]
+    # a reason typed on the page since is not replaced by a second press, nor removed by Undo
+    db.run("UPDATE skips SET reason = ? WHERE device = ?", "Waiting for the fan fix.", "node-b")
+    saved = db.all("SELECT saved FROM skips ORDER BY device")
+    assert client.get(link, headers=press).status_code == 200
+    assert db.all("SELECT saved FROM skips ORDER BY device") == saved
+    fields = dict(re.findall(r'<input type="hidden" name="([^"]*)" value="([^"]*)"', first.text))
+    fields = {html.unescape(k): html.unescape(v) for k, v in fields.items()} | {"undo": "1"}
+    back = client.post("/mail/skip", data=fields, headers={"origin": BASE})
+    assert "Counted as behind again" in back.text
+    assert [tuple(r) for r in db.all(skips, pid)] == [("node-b", "Waiting for the fan fix.")]
+    assert client.get(link.replace("version=1.1", "version=9.9"), headers=press).status_code == 400
+    # an Undo that is not this press's own does nothing; nor a link for another reading of 1.1
+    again = client.post("/mail/skip", data=fields, headers={"origin": BASE})
+    assert "Nothing to undo" in again.text and len(db.all(skips, pid)) == 1
+    db.run("UPDATE products SET latest_since = ? WHERE id = ?", "2020-01-01 00:00:00", pid)
+    assert "Nothing skipped" in client.get(link, headers=press).text
+    assert len(db.all(skips, pid)) == 1

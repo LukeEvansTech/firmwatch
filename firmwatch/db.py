@@ -251,3 +251,27 @@ def remove(db: DB, product_id: int, rev: int) -> None:
         gone = c.execute("DELETE FROM products WHERE id = ? AND rev = ?", (product_id, rev))
         if gone.rowcount != 1:
             raise Stale()
+
+
+# The reason kept for a skip pressed in the mail, which has no room to ask why.
+MAIL_SKIP = "Skipped from the mail."
+MAIL_PATH = "/mail/skip"
+
+
+def skip(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    c: sqlite3.Connection,
+    product_id: int,
+    device: str,
+    version: str,
+    reason: str,
+    saved: str,
+    replace: bool = True,
+) -> bool:
+    """Record a skip inside the caller's transaction (``db.tx()``); False when ``replace`` is
+    off and the device already has one."""
+    done = c.execute(
+        f"INSERT OR {'REPLACE' if replace else 'IGNORE'} INTO skips"
+        " (product_id, device, version, reason, saved) VALUES (?, ?, ?, ?, ?)",
+        (product_id, device, version, reason, saved),
+    )
+    return bool(done.rowcount == 1)

@@ -3,7 +3,9 @@ plain form post that checks it came from these pages and answers 303."""
 
 from __future__ import annotations
 
+import json
 import threading
+import time
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
@@ -135,15 +137,8 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             return refused(request, "Say why this version is skipped.")
         if db.one("SELECT 1 FROM products WHERE id = ?", product_id) is None:
             return refused(request, STALE, 409)
-        db.run(
-            "INSERT OR REPLACE INTO skips (product_id, device, version, reason, saved)"
-            " VALUES (?, ?, ?, ?, ?)",
-            product_id,
-            device,
-            version,
-            reason,
-            runs.now(),
-        )
+        with db.tx() as c:
+            store.skip(c, product_id, device, version, reason, runs.now())
         return RedirectResponse("/", status_code=303)
 
     @app.post("/products/{product_id}/unskip", dependencies=writes)
@@ -240,6 +235,59 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
         context=lambda request: chrome("runs"),
         status=lambda request: chrome("runs")["status_extra"],  # the failed products, as elsewhere
     )
+
+    def mailed(fields: dict[str, str]) -> tuple[status.Product, str]:
+        """The product and version a link in the mail names. The link is signed, so both are
+        the app's own words; the product may have gone since."""
+        for p in status.products(db):
+            if str(p.row["id"]) == fields.get("product"):
+                return p, fields.get("version", "")
+        raise HTTPException(404, "That product is no longer watched.")
+
+    def mail_skip(fields: dict[str, str]) -> tuple[str, str, str, dict[str, str]]:
+        # Sets, never toggles or replaces: a device that already has a skip keeps it, so a
+        # second press, or one after a reason was typed on the page, changes nothing.
+        p, version = mailed(fields)
+        name = p.row["name"]
+        # "since" is when the product first read this version: a later product that took the
+        # same number and name read it at another moment, so an old mail's link does not match
+        now = f"{runs.now()}.{time.time_ns() % 10**9:09d}"  # to the nanosecond: one press's own
+        with db.tx() as c:  # the check and the writes together: the product cannot change between
+            c.execute("BEGIN IMMEDIATE")
+            same = c.execute(
+                "SELECT 1 FROM products WHERE id = ? AND latest = ? AND latest_since = ?",
+                (p.row["id"], version, fields.get("since", "")),
+            ).fetchone()
+            if same is None:
+                return "Nothing skipped", f"{name} has moved on from {version}.", "/", {}
+            # shortcut: the devices behind were read just before the lock, so a read of installed
+            # versions landing in that instant is missed (a skip on a now-current device does
+            # nothing; a device newly behind still shows). Read them under the lock if it matters.
+            mine = [
+                d.name
+                for d in p.behind
+                if store.skip(c, p.row["id"], d.name, version, store.MAIL_SKIP, now, replace=False)
+            ]
+        text = f"{name}: no device counts as behind for {version}."
+        # what this press added, for its own Undo
+        return f"Skipped {version}", text, "/", {"devices": json.dumps(mine), "saved": now}
+
+    def mail_unskip(fields: dict[str, str]) -> tuple[str, str, str]:
+        p, version = mailed(fields)
+        with db.tx() as c:
+            gone = sum(
+                c.execute(
+                    "DELETE FROM skips WHERE product_id = ? AND device = ? AND version = ?"
+                    " AND reason = ? AND saved = ?",
+                    (p.row["id"], device, version, store.MAIL_SKIP, fields.get("saved", "")),
+                ).rowcount
+                for device in json.loads(fields.get("devices", "[]"))
+            )
+        if not gone:
+            return "Nothing to undo", f"{p.row['name']} {version} is as it was.", "/"
+        return "Counted as behind again", f"{p.row['name']} {version}", "/"
+
+    pages.mail_action(app, tpl, db=db, path=store.MAIL_PATH, act=mail_skip, undo=mail_unskip)
     pages.notifications_page(app, tpl, db=db, context=lambda request: chrome("alerts"))
     # The command and the scheduler's job stay "check"; the button's path is the shared one.
     pages.run_now(
