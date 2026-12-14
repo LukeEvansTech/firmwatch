@@ -74,7 +74,8 @@ holds what the code does not say.
 - **The mail's Skip link** (`/mail/skip`, signed, through fieldkit's `pages.mail_action`) skips the
   product's latest version on every device still behind, with the fixed reason "Skipped from the
   mail." because a mail has no room to ask why. It sets and never replaces: a device already
-  skipped keeps its reason, and Undo removes only skips with the fixed reason.
+  skipped keeps its reason, and Undo removes only the skips its own press added. The link names
+  the product by number and name, so a number reused by a later product does not match.
 - **What hardware Luke owns is not in this repository**: no product list, hostnames,
   addresses, serial numbers or which devices are behind. Products live in the database (the
   Products page or `python -m firmwatch import`). Tests use invented devices; saved vendor pages

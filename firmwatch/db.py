@@ -253,19 +253,25 @@ def remove(db: DB, product_id: int, rev: int) -> None:
             raise Stale()
 
 
-# The reason kept for a skip pressed in the mail, which has no room to ask why. Undo of a
-# press removes only skips with this reason, so one a person typed on the page stays.
+# The reason kept for a skip pressed in the mail, which has no room to ask why.
 MAIL_SKIP = "Skipped from the mail."
 MAIL_PATH = "/mail/skip"
 
 
-def skip(db: DB, product_id: int, device: str, version: str, reason: str, saved: str) -> None:
-    db.run(
-        "INSERT OR REPLACE INTO skips (product_id, device, version, reason, saved)"
-        " VALUES (?, ?, ?, ?, ?)",
-        product_id,
-        device,
-        version,
-        reason,
-        saved,
-    )
+def skip(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    db: DB,
+    product_id: int,
+    device: str,
+    version: str,
+    reason: str,
+    saved: str,
+    replace: bool = True,
+) -> bool:
+    """Record a skip; False when ``replace`` is off and the device already has one."""
+    with db.tx() as c:
+        done = c.execute(
+            f"INSERT OR {'REPLACE' if replace else 'IGNORE'} INTO skips"
+            " (product_id, device, version, reason, saved) VALUES (?, ?, ?, ?, ?)",
+            (product_id, device, version, reason, saved),
+        )
+        return done.rowcount == 1

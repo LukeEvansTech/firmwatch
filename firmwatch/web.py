@@ -3,6 +3,7 @@ plain form post that checks it came from these pages and answers 303."""
 
 from __future__ import annotations
 
+import json
 import threading
 from pathlib import Path
 
@@ -235,31 +236,42 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
 
     def mailed(fields: dict[str, str]) -> tuple[status.Product, str]:
         """The product and version a link in the mail names. The link is signed, so both are
-        the app's own words; the product may have gone since."""
-        found = [p for p in status.products(db) if str(p.row["id"]) == fields.get("product")]
-        if not found:
-            raise HTTPException(404, "That product is no longer watched.")
-        return found[0], fields.get("version", "")
+        the app's own words; the product may have gone since, and its number been reused."""
+        for p in status.products(db):
+            if str(p.row["id"]) == fields.get("product") and p.row["name"] == fields.get("name"):
+                return p, fields.get("version", "")
+        raise HTTPException(404, "That product is no longer watched.")
 
-    def mail_skip(fields: dict[str, str]) -> tuple[str, str, str]:
-        # Sets, never toggles: only a device still behind is skipped, so a second press, or
-        # one after a reason was typed on the page, changes nothing.
+    def mail_skip(fields: dict[str, str]) -> tuple[str, str, str, dict[str, str]]:
+        # Sets, never toggles or replaces: a device that already has a skip keeps it, so a
+        # second press, or one after a reason was typed on the page, changes nothing.
         p, version = mailed(fields)
         name = p.row["name"]
         if p.row["latest"] != version:
-            return "Nothing skipped", f"{name} has moved on from {version}.", "/"
-        for d in p.behind:
-            store.skip(db, p.row["id"], d.name, version, store.MAIL_SKIP, runs.now())
-        return f"Skipped {version}", f"{name}: no device counts as behind for {version}.", "/"
+            return "Nothing skipped", f"{name} has moved on from {version}.", "/", {}
+        now = runs.now()
+        mine = [
+            d.name
+            for d in p.behind
+            if store.skip(db, p.row["id"], d.name, version, store.MAIL_SKIP, now, replace=False)
+        ]
+        text = f"{name}: no device counts as behind for {version}."
+        # what this press added, for its own Undo
+        return f"Skipped {version}", text, "/", {"devices": json.dumps(mine), "saved": now}
 
     def mail_unskip(fields: dict[str, str]) -> tuple[str, str, str]:
         p, version = mailed(fields)
-        db.run(
-            "DELETE FROM skips WHERE product_id = ? AND version = ? AND reason = ?",
-            p.row["id"],
-            version,
-            store.MAIL_SKIP,
-        )
+        with db.tx() as c:
+            gone = sum(
+                c.execute(
+                    "DELETE FROM skips WHERE product_id = ? AND device = ? AND version = ?"
+                    " AND reason = ? AND saved = ?",
+                    (p.row["id"], device, version, store.MAIL_SKIP, fields.get("saved", "")),
+                ).rowcount
+                for device in json.loads(fields.get("devices", "[]"))
+            )
+        if not gone:
+            return "Nothing to undo", f"{p.row['name']} {version} is as it was.", "/"
         return "Counted as behind again", f"{p.row['name']} {version}", "/"
 
     pages.mail_action(app, tpl, db=db, path=store.MAIL_PATH, act=mail_skip, undo=mail_unskip)

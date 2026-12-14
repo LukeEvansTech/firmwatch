@@ -948,3 +948,8 @@ def test_a_skip_pressed_in_the_mail_records_once_and_undo_puts_it_back(env, monk
     assert "Counted as behind again" in back.text
     assert [tuple(r) for r in db.all(skips, pid)] == [("node-b", "Waiting for the fan fix.")]
     assert client.get(link.replace("version=1.1", "version=9.9"), headers=press).status_code == 400
+    # an Undo that is not this press's own does nothing, and a renamed product is not the one mailed
+    again = client.post("/mail/skip", data=fields, headers={"origin": BASE})
+    assert "Nothing to undo" in again.text and len(db.all(skips, pid)) == 1
+    db.run("UPDATE products SET name = ? WHERE id = ?", "Another board", pid)
+    assert client.get(link, headers=press).status_code == 404
