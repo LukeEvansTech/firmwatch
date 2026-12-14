@@ -3,12 +3,14 @@
 python -m firmwatch serve                 # pages on :8080 plus the scheduled check
 python -m firmwatch check [--no-notify]   # one check now
 python -m firmwatch import FILE.json      # add products from a list; existing names are skipped
+python -m firmwatch devices [PRODUCT]     # each device: installed, latest and state, as the Devices page shows them
 python -m firmwatch push-test             # one test alert to every phone signed up for alerts
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import logging
 import os
@@ -16,7 +18,7 @@ import sys
 
 from fieldkit import push
 
-from . import config, sweep
+from . import config, status, sweep
 from .db import FIELDS, Refused, add, open_db
 
 
@@ -26,6 +28,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("serve")
     sub.add_parser("check").add_argument("--no-notify", action="store_true")
     sub.add_parser("import").add_argument("file")
+    sub.add_parser("devices").add_argument("product", nargs="?")
     sub.add_parser("push-test")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -43,6 +46,18 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "push-test":
         print(push.report(push.test(db, s.common)))
         return 0
+    if a.cmd == "devices":
+        out = csv.writer(sys.stdout, delimiter="\t", lineterminator="\n")
+        shown = 0
+        for prod in status.products(db):
+            if a.product not in (None, prod.row["name"]):
+                continue
+            for d in prod.devices:
+                out.writerow(
+                    (prod.row["name"], d.name, d.installed, prod.row["latest"] or "", d.state)
+                )
+                shown += 1
+        return 0 if shown or a.product is None else 1
     if a.cmd == "import":
         with open(a.file, encoding="utf-8") as f:
             items = json.load(f)
