@@ -64,6 +64,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 python -m pytest -q
 python -m firmwatch import products.json   # a list of products, one object each
 python -m firmwatch check --no-notify
+python -m firmwatch devices [PRODUCT]    # each device: installed, latest and state (tab-separated)
 python -m firmwatch serve
 python -m firmwatch push-test              # one test alert to every phone signed up
 ```

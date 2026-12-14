@@ -954,3 +954,20 @@ def test_a_skip_pressed_in_the_mail_records_once_and_undo_puts_it_back(env, monk
     db.run("UPDATE products SET latest_since = ? WHERE id = ?", "2020-01-01 00:00:00", pid)
     assert "Nothing skipped" in client.get(link, headers=press).text
     assert len(db.all(skips, pid)) == 1
+
+
+def test_devices_command_prints_what_the_devices_page_shows(env, capsys):
+    from firmwatch.__main__ import main  # pylint: disable=import-outside-toplevel
+
+    s, db, state = env
+    bmc(db)
+    state["latest"]["Board X BMC"] = "01.08.05"
+    state["installed"]["fw_info"] = {"node-a": "01.08.03"}
+    sweep.run(db, s)
+    store.add(db, product(name="Printer", reader="none", installed="2.0"))
+    assert main(["devices"]) == 0
+    assert (
+        capsys.readouterr().out
+        == "Board X BMC\tnode-a\t01.08.03\t01.08.05\tbehind\nPrinter\t\t2.0\t\tnot-read\n"
+    )
+    assert main(["devices", "No such product"]) == 1
