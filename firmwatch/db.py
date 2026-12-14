@@ -259,7 +259,7 @@ MAIL_PATH = "/mail/skip"
 
 
 def skip(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-    db: DB,
+    c: sqlite3.Connection,
     product_id: int,
     device: str,
     version: str,
@@ -267,11 +267,11 @@ def skip(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     saved: str,
     replace: bool = True,
 ) -> bool:
-    """Record a skip; False when ``replace`` is off and the device already has one."""
-    with db.tx() as c:
-        done = c.execute(
-            f"INSERT OR {'REPLACE' if replace else 'IGNORE'} INTO skips"
-            " (product_id, device, version, reason, saved) VALUES (?, ?, ?, ?, ?)",
-            (product_id, device, version, reason, saved),
-        )
-        return done.rowcount == 1
+    """Record a skip inside the caller's transaction (``db.tx()``); False when ``replace`` is
+    off and the device already has one."""
+    done = c.execute(
+        f"INSERT OR {'REPLACE' if replace else 'IGNORE'} INTO skips"
+        " (product_id, device, version, reason, saved) VALUES (?, ?, ?, ?, ?)",
+        (product_id, device, version, reason, saved),
+    )
+    return bool(done.rowcount == 1)

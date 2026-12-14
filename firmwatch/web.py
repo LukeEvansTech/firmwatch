@@ -137,7 +137,8 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             return refused(request, "Say why this version is skipped.")
         if db.one("SELECT 1 FROM products WHERE id = ?", product_id) is None:
             return refused(request, STALE, 409)
-        store.skip(db, product_id, device, version, reason, runs.now())
+        with db.tx() as c:
+            store.skip(c, product_id, device, version, reason, runs.now())
         return RedirectResponse("/", status_code=303)
 
     @app.post("/products/{product_id}/unskip", dependencies=writes)
@@ -250,14 +251,19 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
         name = p.row["name"]
         # "since" is when the product first read this version: a later product that took the
         # same number and name read it at another moment, so an old mail's link does not match
-        if (p.row["latest"], p.row["latest_since"] or "") != (version, fields.get("since")):
-            return "Nothing skipped", f"{name} has moved on from {version}.", "/", {}
         now = f"{runs.now()}.{time.time_ns() % 10**9:09d}"  # to the nanosecond: one press's own
-        mine = [
-            d.name
-            for d in p.behind
-            if store.skip(db, p.row["id"], d.name, version, store.MAIL_SKIP, now, replace=False)
-        ]
+        with db.tx() as c:  # the check and the writes together: the product cannot change between
+            same = c.execute(
+                "SELECT 1 FROM products WHERE id = ? AND latest = ? AND latest_since = ?",
+                (p.row["id"], version, fields.get("since", "")),
+            ).fetchone()
+            if same is None:
+                return "Nothing skipped", f"{name} has moved on from {version}.", "/", {}
+            mine = [
+                d.name
+                for d in p.behind
+                if store.skip(c, p.row["id"], d.name, version, store.MAIL_SKIP, now, replace=False)
+            ]
         text = f"{name}: no device counts as behind for {version}."
         # what this press added, for its own Undo
         return f"Skipped {version}", text, "/", {"devices": json.dumps(mine), "saved": now}
