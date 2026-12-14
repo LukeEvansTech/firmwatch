@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
@@ -236,9 +237,9 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
 
     def mailed(fields: dict[str, str]) -> tuple[status.Product, str]:
         """The product and version a link in the mail names. The link is signed, so both are
-        the app's own words; the product may have gone since, and its number been reused."""
+        the app's own words; the product may have gone since."""
         for p in status.products(db):
-            if str(p.row["id"]) == fields.get("product") and p.row["name"] == fields.get("name"):
+            if str(p.row["id"]) == fields.get("product"):
                 return p, fields.get("version", "")
         raise HTTPException(404, "That product is no longer watched.")
 
@@ -247,9 +248,11 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
         # second press, or one after a reason was typed on the page, changes nothing.
         p, version = mailed(fields)
         name = p.row["name"]
-        if p.row["latest"] != version:
+        # "since" is when the product first read this version: a later product that took the
+        # same number and name read it at another moment, so an old mail's link does not match
+        if (p.row["latest"], p.row["latest_since"] or "") != (version, fields.get("since")):
             return "Nothing skipped", f"{name} has moved on from {version}.", "/", {}
-        now = runs.now()
+        now = f"{runs.now()}.{time.time_ns() % 10**9:09d}"  # to the nanosecond: one press's own
         mine = [
             d.name
             for d in p.behind

@@ -330,7 +330,7 @@ def _mail(db: DB, s: Settings, run_id: int, due: list[status.Product]) -> str:
                         c,
                         store.MAIL_PATH,
                         product=p.row["id"],
-                        name=p.row["name"],
+                        since=p.row["latest_since"] or "",
                         version=p.row["latest"],
                     ),
                 )
