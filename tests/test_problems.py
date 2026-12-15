@@ -1,6 +1,7 @@
-"""The alerts about the check itself: one that crashed, and one that read no vendor."""
+"""The alerts about the check itself: it crashed, it read no vendor, or its mail failed."""
 
 from fastapi.testclient import TestClient
+from firmwatch import config
 from firmwatch import db as store
 from firmwatch import sweep
 from firmwatch.web import create_app
@@ -55,3 +56,24 @@ def test_checks_that_read_no_vendor_say_so_once(env, monkeypatch):  # noqa: F811
     state["latest"].clear()
     sweep.run(db, s)
     assert [a[1] for a, _ in sent] == ["Problem: the check failed"] * 2
+
+
+def test_a_mail_that_failed_says_so_once_until_one_goes_out(env, monkeypatch):  # noqa: F811
+    _, db, state = env
+    for name in ("SMTP_HOST", "MAIL_FROM", "MAIL_TO"):
+        monkeypatch.setenv(f"FIRMWATCH_{name}", "a@example.test")
+    s = config.load()
+    bmc(db)
+    state["installed"]["fw_info"] = {"node-a": "1.0"}
+    state["latest"]["Board X BMC"] = "1.0"
+    sweep.run(db, s)  # the baseline: no mail is due
+    seen = []
+    refused = "failed: ConnectionRefusedError"
+    for version, result in (("1.1", refused), ("1.2", refused), ("1.3", "sent"), ("1.4", refused)):
+        monkeypatch.setattr(sweep.mail, "send", lambda *_a, _result=result, **_k: _result)
+        state["latest"]["Board X BMC"] = version
+        sweep.run(db, s)
+        seen.append(state["pushed"].count("Problem: the mail failed"))
+    assert seen == [1, 1, 1, 2]
+    # the release alert itself still went each time
+    assert state["pushed"].count("New firmware: Board X BMC") == 4

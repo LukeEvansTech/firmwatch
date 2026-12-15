@@ -28,7 +28,8 @@ Once a day, for each product:
 4. **Alert** once per new version per product, when a device may need it: one Pushover alert
    per product and one mail per check, listing the new releases and then what is still
    outstanding. A check that reads no vendor's version sends one quiet "Problem: the check
-   failed" alert, and no more until a check has worked.
+   failed" alert, and no more until a check has worked. A mail that fails to send does the same
+   with "Problem: the mail failed".
 
 A product can also be set to "Not read" when its vendor shows versions only behind a sign-in or
 a script: it is listed with its link and never alerts.
