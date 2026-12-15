@@ -401,10 +401,11 @@ def _product(p: status.Product) -> dict:
 
 
 class Skip(BaseModel):
-    """What the phone sends to skip a version: the device and version it showed, and why."""
+    """What the phone sends to skip a version: what it showed, and why."""
 
     device: str
     version: str
+    first_seen_at: str
     reason: str
 
 
@@ -456,10 +457,13 @@ def phone(app: FastAPI, db: DB, s: Settings) -> None:
             p = next((p for p in status.products(db) if p.row["id"] == product_id), None)
             if p is None:
                 raise api.Problem(404, "No product has that number.")
-            if p.row["latest"] != sent.version or sent.device not in [d.name for d in p.behind]:
-                raise api.Problem(409, "This has changed since it was loaded. Reload it.")
+            api.check_seen(sent.version, p.row["latest"])
+            # a later product may take a removed one's number, and its version and device too
+            api.check_seen(sent.first_seen_at, api.iso(p.row["latest_since"]))
+            if sent.device not in [d.name for d in p.behind]:
+                raise api.Problem(409, "This device no longer counts as behind. Reload it.")
             store.skip(c, product_id, sent.device, sent.version, reason, runs.now())
-        return next(_product(p) for p in status.products(db) if p.row["id"] == product_id)
+        return product_json(product_id)
 
     @app.get("/api/v1/products/{product_id}")
     def product_json(product_id: int) -> dict:
