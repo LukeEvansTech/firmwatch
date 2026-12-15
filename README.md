@@ -11,7 +11,8 @@ Once a day, for each product:
 1. **Latest version**, from the vendor's own page or feed, fetched plainly with the app's named
    user agent: the RouterOS feed, Supermicro's download centre (the version is in the firmware
    filename), Schneider's document pages for APC network cards, the TrueNAS train manifest (or, for the next major version, the newest
-   train that is not a nightly, release candidates included), or
+   train that is not a nightly, release candidates included), NVIDIA's firmware downloader (by the
+   card's part number), or
    any page searched with a pattern (Solidigm and Intel SSD pages). A vendor that lists its
    releases only on the device itself is read from Prometheus instead: an exporter publishes the
    newest release as a `latest` label on the product's query.
@@ -23,6 +24,7 @@ Once a day, for each product:
    never run or flashed, and can be downloaded from the Files page. Nothing is pruned; a wrong
    file can be deleted there by hand. Supermicro Download buttons are supported: use a filename
    pattern such as `BMC_.*{version}` and Firmwatch resolves the matching button's item ID.
+   NVIDIA's downloader gives the file and its SHA-256; a file that does not match is not kept.
 4. **Alert** once per new version per product, when a device may need it: one Pushover alert
    per product and one mail per check, listing the new releases and then what is still
    outstanding.

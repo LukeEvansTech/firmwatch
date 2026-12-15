@@ -74,9 +74,18 @@ def link(p, version: str) -> str:
     raise ValueError("no link on the vendor page matches the file pattern")
 
 
-def save(db: DB, data: Path, p, version: str, name: str, origin: str, chunks: Iterable[bytes]):
+def save(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    db: DB,
+    data: Path,
+    p,
+    version: str,
+    name: str,
+    origin: str,
+    chunks: Iterable[bytes],
+    sha256: str = "",
+):
     """Write ``chunks`` as a new file and record it; returns its id. A file cut short or refused
-    leaves nothing behind."""
+    leaves nothing behind, and so does one that is not the ``sha256`` its vendor gives."""
     folder = root(data)
     folder.mkdir(parents=True, exist_ok=True)
     digest, size = hashlib.sha256(), 0
@@ -91,6 +100,8 @@ def save(db: DB, data: Path, p, version: str, name: str, origin: str, chunks: It
                 out.write(chunk)
         if size == 0:
             raise ValueError("the file is empty")
+        if sha256 and digest.hexdigest() != sha256:
+            raise ValueError("the file does not match the vendor's SHA-256")
         with db.tx() as c:
             file_id = c.execute(
                 "INSERT INTO files (product_id, product, version, name, size, sha256, origin,"
@@ -117,9 +128,12 @@ def delete(db: DB, data: Path, file_id: int) -> bool:
 
 def fetch(db: DB, data: Path, p, version: str) -> int:
     """Download the file of ``version`` with a plain fetch from a public address."""
-    url = link(p, version)
+    if p["reader"] == "nvidia":
+        url, sha256 = sources.nvidia_file(p["url"], p["pattern"], version)
+    else:
+        url, sha256 = link(p, version), ""
     with net.open_public(url, referer=p["url"] or url, timeout=60) as r:
         m = Message()
         m["content-disposition"] = r.headers.get("Content-Disposition", "")
         name = safe_name(m.get_filename() or urlsplit(r.geturl()).path)
-        return save(db, data, p, version, name, url, iter(lambda: r.read(CHUNK), b""))
+        return save(db, data, p, version, name, url, iter(lambda: r.read(CHUNK), b""), sha256)

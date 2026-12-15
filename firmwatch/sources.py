@@ -104,10 +104,85 @@ def truenas_next(raw: str, url: str) -> str:
         raise ValueError(f"no release listed for {train}") from e
 
 
+# NVIDIA's firmware tables come from an API behind each adapter's downloader page. It takes a POST,
+# which ``get_public`` cannot send, so a product's page must match this one vendor address.
+NVIDIA = re.compile(
+    r"(https://downloaders\.azurewebsites\.net/downloaders/\w+_downloader/)(?:\w+\.html)?"
+)
+_NVIDIA_TRIES = 5  # a new release may leave a card out: look this many versions back
+
+
+def _nvidia(page: str, **form: str):
+    m = NVIDIA.fullmatch(page)
+    if not m:
+        raise ValueError("not an NVIDIA downloader page")
+    # The API sometimes hangs: give up soon, the next check asks again.
+    answer = net.request(
+        "POST",
+        m.group(1) + "helper.php",
+        form=form,
+        timeout=20,
+        max_bytes=LIMIT,
+        retry=net.Retry(attempts=2, deadline=45),
+        idempotent=True,
+    )
+    try:
+        return answer.json()
+    except ValueError as e:
+        raise ValueError("NVIDIA's downloader did not answer with JSON") from e
+
+
+def _nvidia_release(page: str, part: str, version: str = "") -> tuple[str, str, str]:
+    """The newest release for a card, or the one numbered ``version``: its number, NVIDIA's own
+    name for it (``26.51.2014-2026 LTS U1``) and NVIDIA's name for the card. A part number may
+    carry the last letter that NVIDIA leaves off (``...-ADAT`` for ``...-ADA``)."""
+    listed, names = [], [part.upper()]
+    if part[-1:].isalpha():
+        names.append(part[:-1].upper())
+    for name in _nvidia(page, action="get_versions")["versions"]:
+        m = re.match(r"\d+(?:\.\d+)+", name)
+        if m and (not version or m.group() == version):
+            listed.append((versions.dotted(m.group()), m.group(), name))
+    for _, number, name in sorted(listed, reverse=True)[:_NVIDIA_TRIES]:
+        cards = _nvidia(page, action="get_distros", version=name)
+        # an error is not "the card is not in this release"
+        if not isinstance(cards, list) or not cards or not all(isinstance(c, str) for c in cards):
+            raise TypeError("not a list of cards")
+        for card in names:
+            if card in cards:
+                return number, name, card
+    raise ValueError(f"NVIDIA's newest {_NVIDIA_TRIES} releases do not list this part number")
+
+
+def nvidia(page: str, part: str) -> str:
+    try:
+        return _nvidia_release(page, part)[0]
+    except (KeyError, TypeError) as e:
+        raise ValueError("NVIDIA's downloader answered in a new shape") from e
+
+
+def nvidia_file(page: str, part: str, version: str) -> tuple[str, str]:
+    """The address of a card's file and the SHA-256 NVIDIA gives for it."""
+    try:
+        _, name, card = _nvidia_release(page, part, version)
+        step = {"version": name, "distro": card}
+        [step["os"]] = _nvidia(page, action="get_oses", **step)
+        [step["arch"]] = _nvidia(page, action="get_arches", **step)
+        [found] = _nvidia(page, action="get_download_info", **step)["files"]
+        url, digest = found["url"], found["sha"].lower()
+    except (KeyError, TypeError, AttributeError) as e:
+        raise ValueError("NVIDIA's downloader answered in a new shape") from e
+    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise ValueError("NVIDIA gives no SHA-256 for the file")
+    return url, digest
+
+
 def read(product) -> str:
     """The latest version for one product row, by its reader."""
-    raw = fetch(product["url"])
     kind = product["reader"]
+    if kind == "nvidia":
+        return nvidia(product["url"], product["pattern"])
+    raw = fetch(product["url"])
     if kind == "supermicro":
         return supermicro(raw, product["component"])
     if kind == "pattern":
