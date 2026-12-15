@@ -16,12 +16,11 @@ import time
 import urllib.error
 from pathlib import Path
 
-from fieldkit import design, mail, net, notify, pages, runs
+from fieldkit import design, mail, net, notify, runs
 from fieldkit.db import DB
 from fieldkit.llm import LLM
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from . import db as store
 from . import files, installed, notes, sources, status, versions
 from .config import Settings
 
@@ -94,21 +93,10 @@ def _run(db: DB, s: Settings, trigger: str, notify_on: bool) -> int:
         runs.finish(db, run_id, alerts=result)
     except Exception as e:  # pylint: disable=broad-exception-caught
         log.exception("check crashed")
-        runs.finish(db, run_id, status="failed", error=type(e).__name__)
         if notify_on:
-            # Says why at once; the cluster's alert on the age of the last success is the net
-            # under it. The error's name only: its message may quote a page or an address.
-            c = s.common
-            notify.send(
-                c.apprise_urls,
-                "Problem: the check crashed",
-                type(e).__name__,
-                c.link("/runs"),
-                "Open the runs",
-                db=db,
-                common=c,
-                collapse="check-crashed",
-            )
+            # Says so at once; the cluster's alert on the age of the last success is under it.
+            notify.crashed(db, s.common, e, "check")
+        runs.finish(db, run_id, status="failed", error=type(e).__name__)
     return run_id
 
 
@@ -324,23 +312,7 @@ def _mail(db: DB, s: Settings, run_id: int, due: list[status.Product]) -> str:
         outstanding=outstanding,
         coverage=cover,
         link=c.link,
-        skip=lambda p: (
-            [
-                (
-                    f"Skip {p.row['latest']}",
-                    pages.mail_link(
-                        db,
-                        c,
-                        store.MAIL_PATH,
-                        product=p.row["id"],
-                        since=p.row["latest_since"] or "",
-                        version=p.row["latest"],
-                    ),
-                )
-            ]
-            if p.behind
-            else []
-        ),
+        open=mail.open_link(c, "/", "updates"),  # the Updates page, and its tab on the phone
         subject=subject,
         heading=count,
     )

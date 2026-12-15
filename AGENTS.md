@@ -71,12 +71,12 @@ holds what the code does not say.
   fields the person changed are written; values are stored as given and refused when invalid;
   success answers 303; every write passes `guard.same_origin`; a GET never changes state. A
   check writes a reading only to the product as it read it (`rev`).
-- **The mail's Skip link** (`/mail/skip`, signed, through fieldkit's `pages.mail_action`) skips the
-  product's latest version on every device still behind, with the fixed reason "Skipped from the
-  mail." because a mail has no room to ask why. It sets and never replaces: a device already
-  skipped keeps its reason, and Undo removes only the skips its own press added. The link names
-  the product's number and when it first read that version, so a later product that took the
-  same number does not match.
+- **A mail records nothing.** It has one "Open in Firmwatch" button, to the Updates page (the word
+  `updates` on the phone), and links to vendor pages. Skipping is on the Updates page and on the
+  phone's product page (`POST /api/v1/products/{id}/skip`), always with a typed reason; the phone
+  names the version and device it showed, and is refused (409) when that has changed.
+- **`/mail/skip` is for mails sent before 2026-12-15**; remove it after 2027-01-15. It sets and
+  never replaces a skip, and Undo removes only the skips its own press added.
 - **What hardware Luke owns is not in this repository**: no product list, hostnames,
   addresses, serial numbers or which devices are behind. Products live in the database (the
   Products page or `python -m firmwatch import`). Tests use invented devices; saved vendor pages

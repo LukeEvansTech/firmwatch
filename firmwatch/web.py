@@ -12,8 +12,9 @@ from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from fieldkit import api, design, guard, metrics, pages, runs, scheduler
+from fieldkit import api, design, guard, mail, metrics, pages, runs, scheduler
 from fieldkit.db import DB
+from pydantic import BaseModel
 
 from . import db as store
 from . import files, notes, status, sweep, versions
@@ -287,7 +288,10 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             return "Nothing to undo", f"{p.row['name']} {version} is as it was.", "/"
         return "Counted as behind again", f"{p.row['name']} {version}", "/"
 
+    # shortcut: no mail carries this link since 2026-12-15; it and the two functions above stay
+    # for mails already sent. Remove them after 2027-01-15.
     pages.mail_action(app, tpl, db=db, path=store.MAIL_PATH, act=mail_skip, undo=mail_unskip)
+    mail.open_page(app, tpl)  # where the mail's "Open in Firmwatch" button goes
     pages.notifications_page(app, tpl, db=db, context=lambda request: chrome("alerts"))
     # The command and the scheduler's job stay "check"; the button's path is the shared one.
     pages.run_now(
@@ -396,10 +400,17 @@ def _product(p: status.Product) -> dict:
     }
 
 
+class Skip(BaseModel):
+    """What the phone sends to skip a version: the device and version it showed, and why."""
+
+    device: str
+    version: str
+    reason: str
+
+
 def phone(app: FastAPI, db: DB, s: Settings) -> None:
-    """The JSON the phone app reads, from ``status`` like the pages. It changes nothing here:
-    the one write is fieldkit's own, a phone adding or removing itself for alerts
-    (``/api/v1/devices/{token}``). Sign-in is the gateway's, as for the pages."""
+    """The JSON the phone app reads, from ``status`` like the pages, and its one write here, a
+    skip. Sign-in is the gateway's, as for the pages."""
     api.mount(
         app,
         name="firmwatch",
@@ -432,6 +443,23 @@ def phone(app: FastAPI, db: DB, s: Settings) -> None:
         prods = status.products(db)
         shown = prods[(n - 1) * api.PER_PAGE : n * api.PER_PAGE]
         return api.paged([_product(p) for p in shown], n, len(prods))
+
+    @app.post("/api/v1/products/{product_id}/skip", dependencies=[Depends(guard.same_origin)])
+    def skip_json(product_id: int, sent: Skip) -> dict:
+        """Skip the latest version on one device that is behind, as the Updates page does.
+        Answers with the product as it now stands."""
+        reason = sent.reason.strip()
+        if not reason or len(reason) > 500:
+            raise api.Problem(400, "Say why this version is skipped.", field="reason")
+        with db.tx() as c:
+            c.execute("BEGIN IMMEDIATE")  # a check cannot move the version between read and write
+            p = next((p for p in status.products(db) if p.row["id"] == product_id), None)
+            if p is None:
+                raise api.Problem(404, "No product has that number.")
+            if p.row["latest"] != sent.version or sent.device not in [d.name for d in p.behind]:
+                raise api.Problem(409, "This has changed since it was loaded. Reload it.")
+            store.skip(c, product_id, sent.device, sent.version, reason, runs.now())
+        return next(_product(p) for p in status.products(db) if p.row["id"] == product_id)
 
     @app.get("/api/v1/products/{product_id}")
     def product_json(product_id: int) -> dict:
