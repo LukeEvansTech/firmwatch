@@ -332,5 +332,6 @@ def _mail(db: DB, s: Settings, run_id: int, due: list[status.Product]) -> str:
     result = mail.send(
         c.smtp_host, c.smtp_port, c.mail_from, c.mail_to, subject, html, text, None, "Firmwatch"
     )
-    notify.keep(db, subject, "", result, link=c.link("/"))  # the mail is in the history too
+    # The mail is in the history too; with common=, one that failed says so once.
+    notify.keep(db, subject, "", result, link=c.link("/"), common=c)
     return result
