@@ -196,6 +196,8 @@ def _installed(db: DB, s: Settings, run_id: int, rows) -> None:
 def _files(db: DB, s: Settings, run_id: int) -> None:
     """Fetch the file of each product's latest version that has none kept yet. A failed fetch
     is tried again at the next check; the reason shows on the product."""
+    # shortcut: a product pointed at another source keeps a file it already has for the same
+    # version; delete that one on the Files page. Record the source with a file if it matters.
     rows = db.all(
         "SELECT * FROM products p WHERE (file != '' OR reader = 'nvidia')"
         " AND latest IS NOT NULL AND error IS NULL"

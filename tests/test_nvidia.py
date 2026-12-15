@@ -22,7 +22,7 @@ def api(monkeypatch):
     state = {
         "versions": ["26.9.1000", "26.51.1002", LTS],
         "cards": {
-            "26.9.1000": [],
+            "26.9.1000": ["MCX631102AN-ADA"],
             "26.51.1002": ["MCX631102AN-ADA", "MCX631432AN-ADA"],
             LTS: ["MCX631102AN-ADA"],
         },
@@ -68,9 +68,10 @@ def test_an_unknown_card_or_a_changed_answer_is_a_failed_read(api):
         sources.nvidia(PAGE, "MCX000000AN-ADAT")
     with pytest.raises(ValueError, match="do not list this part number"):
         sources.nvidia(PAGE, "MCX631102AN-ADA7")  # only a letter may follow NVIDIA's name
-    api["cards"][LTS] = {"error": "busy"}  # not a reason to fall back to an older release
-    with pytest.raises(ValueError, match="new shape"):
-        sources.nvidia(PAGE, "MCX631102AN-ADAT")
+    for answer in ({"error": "busy"}, [{"error": "busy"}], []):
+        api["cards"][LTS] = answer  # not a reason to fall back to an older release
+        with pytest.raises(ValueError, match="new shape"):
+            sources.nvidia(PAGE, "MCX631102AN-ADAT")
     api["body"] = "{}"
     with pytest.raises(ValueError, match="new shape"):
         sources.nvidia(PAGE, "MCX631102AN-ADAT")

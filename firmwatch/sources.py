@@ -145,7 +145,8 @@ def _nvidia_release(page: str, part: str, version: str = "") -> tuple[str, str, 
             listed.append((versions.dotted(m.group()), m.group(), name))
     for _, number, name in sorted(listed, reverse=True)[:_NVIDIA_TRIES]:
         cards = _nvidia(page, action="get_distros", version=name)
-        if not isinstance(cards, list):  # an error is not "the card is not in this release"
+        # an error is not "the card is not in this release"
+        if not isinstance(cards, list) or not cards or not all(isinstance(c, str) for c in cards):
             raise TypeError("not a list of cards")
         for card in names:
             if card in cards:
