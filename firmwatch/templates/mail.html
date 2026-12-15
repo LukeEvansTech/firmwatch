@@ -1,14 +1,14 @@
 {% import "fieldkit_mail.html" as m %}
-{% call m.frame(d, subject, heading) %}
+{% call m.frame(d, subject, heading, open=open) %}
   {{ m.section(d, "New releases") }}
   {% for p in due %}
     {% set facts = (p.behind | length ~ " behind") if p.behind else "installed version unknown" %}
-    {{ m.item_links(d, p.row["name"], link("/"), p.row["latest"], facts, "Open in Firmwatch", p.row["url"], "Vendor page", choices=skip(p)) }}
+    {{ m.item_links(d, p.row["name"], p.row["url"], p.row["latest"], facts, "Vendor page") }}
   {% endfor %}
   {% if outstanding %}
   {{ m.section(d, "Still outstanding") }}
   {% for p in outstanding %}
-    {{ m.row(d, p.row["name"], link("/"), p.row["latest"] ~ ", " ~ (p.behind | length) ~ " behind, out since " ~ (p.row["latest_since"] or "")[:10], choices=skip(p)) }}
+    {{ m.row(d, p.row["name"], open, p.row["latest"] ~ ", " ~ (p.behind | length) ~ " behind, out since " ~ (p.row["latest_since"] or "")[:10]) }}
   {% endfor %}
   {% endif %}
   {{ m.end(d, coverage, link("/"), "Open Firmwatch") }}

@@ -13,7 +13,7 @@ import zipfile
 
 import pytest
 from fastapi.testclient import TestClient
-from fieldkit import runs
+from fieldkit import pages, runs
 from firmwatch import config
 from firmwatch import db as store
 from firmwatch import files, notes, status, sweep, web
@@ -907,7 +907,34 @@ def test_design_files_are_asked_for_by_version_and_kept_by_the_browser(env):
     assert again.status_code == 304
 
 
-def test_a_skip_pressed_in_the_mail_records_once_and_undo_puts_it_back(env, monkeypatch):
+def test_the_mail_s_one_button_opens_the_updates_page_and_the_mail_records_nothing(
+    env, monkeypatch
+):
+    s, db, state = env
+    for name, value in (("SMTP_HOST", "mail.example.test"), ("MAIL_FROM", "a@example.test")):
+        monkeypatch.setenv(f"FIRMWATCH_{name}", value)
+    monkeypatch.setenv("FIRMWATCH_MAIL_TO", "b@example.test")
+    s = config.load()
+    mailed = []
+    monkeypatch.setattr(sweep.mail, "send", lambda *a, **k: mailed.append(a[5]) or "sent")
+    bmc(db)
+    state["installed"]["fw_info"] = {"node-a": "1.0"}
+    state["latest"]["Board X BMC"] = "1.0"
+    sweep.run(db, s)
+    state["latest"]["Board X BMC"] = "1.1"
+    sweep.run(db, s)
+    assert "Skip" not in mailed[0] and "/mail/" not in mailed[0] and "Vendor page" in mailed[0]
+    assert mailed[0].count("Open in Firmwatch") == 1
+    [link] = re.findall(r'href="([^"]*/open\?[^"]*)"', mailed[0])
+    client = TestClient(create_app(s, db), base_url=BASE, follow_redirects=False)
+    sent_to = {
+        agent: client.get(html.unescape(link), headers={"user-agent": agent}).headers["location"]
+        for agent in ("iPhone", "Macintosh")
+    }
+    assert sent_to == {"iPhone": "firmwatch://open?path=updates", "Macintosh": "/"}
+
+
+def test_a_skip_link_in_a_mail_already_sent_records_once_and_undo_puts_it_back(env, monkeypatch):
     _, db, state = env
     for name, value in (("SMTP_HOST", "mail.example.test"), ("MAIL_FROM", "a@example.test")):
         monkeypatch.setenv(f"FIRMWATCH_{name}", value)
@@ -921,9 +948,8 @@ def test_a_skip_pressed_in_the_mail_records_once_and_undo_puts_it_back(env, monk
     sweep.run(db, s)
     state["latest"]["Board X BMC"] = "1.1"
     sweep.run(db, s)
-    link = html.unescape(
-        re.search(r'href="([^"]*/mail/skip\?[^"]*)"[^>]*>Skip 1\.1<', mailed[0]).group(1)
-    )
+    since = db.one("SELECT latest_since FROM products WHERE id = ?", pid)["latest_since"]
+    link = pages.mail_link(db, s.common, "/mail/skip", product=pid, since=since, version="1.1")
     monkeypatch.setattr(sweep, "run", lambda *a, **k: None)
     client = TestClient(create_app(s, db), base_url=BASE)
     skips = "SELECT device, reason FROM skips WHERE product_id = ? ORDER BY device"

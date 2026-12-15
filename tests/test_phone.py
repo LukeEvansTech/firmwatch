@@ -94,3 +94,35 @@ def test_the_phone_fixtures_are_the_routes_answers(env):  # noqa: F811
             path.write_text(text, encoding="utf-8")
         assert text == path.read_text(encoding="utf-8"), name
     assert client.get("/api/v1/products/99").status_code == 404
+
+
+def test_a_skip_from_the_phone_needs_a_reason_and_what_it_saw(env):  # noqa: F811
+    s, db, state = env
+    invented(db, s, state)
+    client = TestClient(create_app(s, db), base_url="https://firmwatch.example.test")
+    path, sent = "/api/v1/products/1/skip", {"device": "node-b", "version": "1.4.2"}
+    sent["first_seen_at"] = client.get("/api/v1/products/1").json()["first_seen_at"]
+    skips = "SELECT device, version, reason FROM skips ORDER BY device"
+    before = [tuple(r) for r in db.all(skips)]
+
+    blank = client.post(path, json=sent | {"reason": " "})
+    assert (blank.status_code, blank.json()["field"]) == (400, "reason")
+    why = {"reason": "Waiting for a maintenance window."}
+    for stale in (
+        {"version": "1.4.1"},
+        {"first_seen_at": "2020-01-01T00:00:00Z"},
+        {"device": "node-a"},
+        {"device": "node-c"},
+    ):
+        assert client.post(path, json=sent | why | stale).status_code == 409, stale
+    assert client.post(path, json=sent | why | {"version": "1"}).json()["current"] == "1.4.2"
+    assert client.post("/api/v1/products/99/skip", json=sent | why).status_code == 404
+    other = {"origin": "https://other.example"}
+    assert client.post(path, json=sent | why, headers=other).status_code == 403
+    assert [tuple(r) for r in db.all(skips)] == before
+
+    got = client.post(path, json=sent | why)
+    assert got.status_code == 200
+    assert got.json() == client.get("/api/v1/products/1").json()
+    assert {d["name"]: d["state"] for d in got.json()["devices"]}["node-b"] == "skipped"
+    assert client.post(path, json=sent | why).status_code == 409  # a second press changes nothing
