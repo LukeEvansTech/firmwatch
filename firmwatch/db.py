@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 from fieldkit import llm_cache, runs
 from fieldkit.db import DB, add_column
 
-from . import versions
+from . import sources, versions
 
 READERS = {
     "mikrotik": "RouterOS feed",
@@ -24,6 +24,7 @@ READERS = {
     "apc": "Schneider document page",
     "truenas": "TrueNAS train manifest",
     "truenas-next": "TrueNAS next major version (train list)",
+    "nvidia": "NVIDIA firmware downloader",
     "pattern": "Page searched with a pattern",
     "prometheus": "Prometheus, the query's latest label",
     "none": "Not read (check by hand)",
@@ -167,6 +168,16 @@ def check(p: dict) -> None:
         raise Refused("The Prometheus reader takes the latest version from the query: give one.")
     if p["reader"] == "supermicro" and not p["component"]:
         raise Refused("A Supermicro page needs the component: BIOS or BMC.")
+    if p["reader"] == "nvidia":
+        if not sources.NVIDIA.fullmatch(p["url"]):
+            raise Refused(
+                "An NVIDIA page is https://downloaders.azurewebsites.net/downloaders/"
+                "connectx7_downloader/ or another adapter's."
+            )
+        if not p["pattern"]:
+            raise Refused("An NVIDIA page needs the card's part number, in Pattern.")
+        if p.get("file"):
+            raise Refused("NVIDIA's downloader says where the file is: leave File empty.")
     if p["reader"] == "pattern":
         if not p["pattern"]:
             raise Refused("A pattern reader needs its pattern.")

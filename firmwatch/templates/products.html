@@ -9,12 +9,12 @@
 {{ fkp.select("component", "Component", [("", "None"), ("bios", "BIOS"), ("bmc", "BMC")], p["component"],
   id=key ~ "-component", help="Supermicro pages only.") }}
 {{ fkp.text("pattern", "Pattern", p["pattern"], id=key ~ "-pattern",
-  help="For a page searched with a pattern: a regular expression matching the version, such as VDV1\\d{4}.") }}
+  help="For a page searched with a pattern: a regular expression matching the version, such as VDV1\\d{4}. For the NVIDIA downloader: the card's part number, such as MCX631102AN-ADAT.") }}
 {% set names = {"dotted": "Dotted numbers (7.25.2)", "lettered": "Dotted with a letter (2.8a)", "prefixed": "Letters then a number (E2010650)", "hotfix": "Dotted with a hotfix (26.7.6_3)", "release": "Dotted with a beta or RC (27.0.0-RC.1)"} %}
 {% set choices = [] %}{% for s in schemes %}{% set _ = choices.append((s, names[s])) %}{% endfor %}
 {{ fkp.select("scheme", "Version scheme", choices, p["scheme"], id=key ~ "-scheme") }}
 {{ fkp.text("file", "File", p["file"], id=key ~ "-file",
-  help="Where each version's file is fetched from: an address with {version} in it, or a regular expression matching the file's link on the vendor page ({version} stands for the version). For Supermicro, match its filename instead, for example BMC_.*{version}. Leave empty to upload files by hand."
+  help="Where each version's file is fetched from: an address with {version} in it, or a regular expression matching the file's link on the vendor page ({version} stands for the version). For Supermicro, match its filename instead, for example BMC_.*{version}. Leave empty to upload files by hand, and for NVIDIA, whose downloader gives the file."
     ~ ((" Last fetch failed: " ~ p["file_error"] ~ ".") if p["file_error"] else "")) }}
 {{ fkp.text("notes_url", "Release notes page", p["notes_url"], id=key ~ "-notes_url",
   help="Where the vendor says what changed, read for each kept version's release notes: an address with {version} in it for a page per version, or one page listing every version. Leave empty to read only the vendor page and the files.") }}
