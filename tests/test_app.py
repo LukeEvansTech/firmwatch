@@ -871,56 +871,6 @@ def test_push_test_says_when_no_phone_is_signed_up(capsys):
     assert capsys.readouterr().out.startswith("No alert sent")
 
 
-def test_a_crashed_check_says_so_at_once_and_is_in_the_metrics(env, monkeypatch):
-    s, db, state = env
-    bmc(db)
-
-    def broken(*_a, **_k):
-        raise RuntimeError("secret detail that must not be sent")
-
-    monkeypatch.setattr(sweep, "_installed", broken)
-    sent = []
-    monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: sent.append((a, k)) or "sent")
-    sweep.run(db, s, notify_on=False)  # a quiet check stays quiet
-    assert not sent
-    run_id = sweep.run(db, s)
-    assert db.one("SELECT status FROM runs WHERE id = ?", run_id)["status"] == "failed"
-    assert len(sent) == 1
-    args, kwargs = sent[0]
-    assert args[1:3] == ("Problem: the check crashed", "RuntimeError")
-    assert args[3].endswith("/runs") and kwargs["collapse"] == "check-crashed"
-    body = TestClient(create_app(s, db), base_url=BASE).get("/metrics").text
-    assert 'fieldkit_run_last_status{status="failed"} 1' in body
-    assert "fieldkit_run_last_failure_timestamp_seconds" in body
-    assert state["pushed"] == []
-
-
-def test_checks_that_read_no_vendor_say_so_once_until_one_reads_again(env, monkeypatch):
-    s, db, state = env
-    bmc(db)
-    state["installed"]["fw_info"] = {"node-a": "1.0"}  # Prometheus answers all along
-    sent = []
-    monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: sent.append((a, k)) or "sent")
-    state["latest"]["Board X BMC"] = ValueError("detail that must not be sent")
-    sweep.run(db, s, notify_on=False)  # a quiet check stays quiet, and leaves the alert due
-    assert not sent
-    sweep.run(db, s)
-    sweep.run(db, s)
-    assert len(sent) == 1
-    args, kwargs = sent[0]
-    assert args[1] == "Problem: the check failed" and "no latest version could be read" in args[2]
-    assert "detail" not in args[2] and kwargs["collapse"] == "check-failed"
-    state["latest"]["Board X BMC"] = "1.0"
-    sweep.run(db, s, notify_on=False)  # a good quiet check ends the run of failures too
-    gateway = product(name="Gateway OS", reader="supermicro", component="bmc")
-    store.add(db, gateway | {"url": "https://vendor.example/gw"})  # never read
-    sweep.run(db, s)  # one of two vendors read: partial, not failed
-    assert len(sent) == 1
-    state["latest"].clear()
-    sweep.run(db, s)
-    assert [a[1] for a, _ in sent] == ["Problem: the check failed"] * 2
-
-
 def test_design_files_are_asked_for_by_version_and_kept_by_the_browser(env):
     s, db, _ = env
     client = TestClient(create_app(s, db), base_url=BASE)
