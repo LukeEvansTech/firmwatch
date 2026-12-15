@@ -136,16 +136,21 @@ def _nvidia_release(page: str, part: str, version: str = "") -> tuple[str, str, 
     """The newest release for a card, or the one numbered ``version``: its number, NVIDIA's own
     name for it (``26.51.2014-2026 LTS U1``) and NVIDIA's name for the card. A part number may
     carry the last letter that NVIDIA leaves off (``...-ADAT`` for ``...-ADA``)."""
-    listed = []
+    listed, names = [], [part.upper()]
+    if part[-1:].isalpha():
+        names.append(part[:-1].upper())
     for name in _nvidia(page, action="get_versions")["versions"]:
         m = re.match(r"\d+(?:\.\d+)+", name)
         if m and (not version or m.group() == version):
             listed.append((versions.dotted(m.group()), m.group(), name))
     for _, number, name in sorted(listed, reverse=True)[:_NVIDIA_TRIES]:
-        for card in _nvidia(page, action="get_distros", version=name):
-            if part.upper() in (card, card + part[-1].upper()):
+        cards = _nvidia(page, action="get_distros", version=name)
+        if not isinstance(cards, list):  # an error is not "the card is not in this release"
+            raise TypeError("not a list of cards")
+        for card in names:
+            if card in cards:
                 return number, name, card
-    raise ValueError("NVIDIA lists no release for this part number")
+    raise ValueError(f"NVIDIA's newest {_NVIDIA_TRIES} releases do not list this part number")
 
 
 def nvidia(page: str, part: str) -> str:

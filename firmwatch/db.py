@@ -244,7 +244,7 @@ def change(db: DB, product_id: int, rev: int, sent: dict) -> None:
         if {"query", "device_label", "version_label"} & set(changed):
             c.execute("DELETE FROM devices WHERE product_id = ?", (product_id,))
             sets += ", devices_read = NULL, devices_error = NULL"
-        if "file" in changed:
+        if {"file", "reader", "url", "pattern"} & set(changed):
             sets += ", file_error = NULL"
         if "notes_url" in changed:  # notes read without that page are written again
             c.execute("DELETE FROM notes WHERE product_id = ?", (product_id,))
