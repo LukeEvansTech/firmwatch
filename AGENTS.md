@@ -66,6 +66,10 @@ holds what the code does not say.
 - **Every scheduled pipeline alerts on the age of its last success**, not on errors or liveness.
   A check that crashes also says so at once ("Problem: the check crashed", the error's name
   only), unless it was run with `--no-notify`; the failed run is in the shared metrics.
+  A check whose every vendor read failed is `failed`, whatever Prometheus answered, and says so
+  once ("Problem: the check failed") until a check works. Its reason is the run's own fixed words,
+  never an error's message. Every `runs.finish` has `noun="check"`; the one after a crash has no
+  `common=`, or a crash would alert twice.
 - **Forms:** every write names the product it acts on and carries its `rev`; the stale check is
   part of the write (`BEGIN IMMEDIATE` read-compare-write, or a conditional statement); only
   fields the person changed are written; values are stored as given and refused when invalid;

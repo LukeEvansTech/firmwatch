@@ -81,26 +81,29 @@ def _run(db: DB, s: Settings, trigger: str, notify_on: bool) -> int:
     run_id = runs.start(db, trigger)
     try:
         rows = db.all("SELECT * FROM products ORDER BY name")  # read under the lock
-        for p in rows:
-            if p["reader"] != "none":
-                _latest(db, s, run_id, p)
+        vendors = [_latest(db, s, run_id, p) for p in rows if p["reader"] != "none"]
         _installed(db, s, run_id, [p for p in rows if p["query"]])
         _files(db, s, run_id)
         result = deliver(db, s, run_id, _due(db)) if notify_on else "off"
         # After the alerts: the model is slow, and a release should not wait on its notes.
         c = s.common
         notes.run(db, LLM(c.llm_url, c.llm_key, c.llm_model), s.common.db_path.parent, run_id)
-        runs.finish(db, run_id, alerts=result)
+        # Installed versions alone are not a check of the vendors, so this run failed.
+        error = "no latest version could be read" if vendors and not any(vendors) else None
+        told = c if notify_on else None
+        runs.finish(db, run_id, alerts=result, error=error, common=told, noun="check")
     except Exception as e:  # pylint: disable=broad-exception-caught
         log.exception("check crashed")
         if notify_on:
             # Says so at once; the cluster's alert on the age of the last success is under it.
             notify.crashed(db, s.common, e, "check")
-        runs.finish(db, run_id, status="failed", error=type(e).__name__)
+        # no common= here: notify.crashed has already said it
+        runs.finish(db, run_id, status="failed", error=type(e).__name__, noun="check")
     return run_id
 
 
-def _latest(db: DB, s: Settings, run_id: int, p) -> None:
+def _latest(db: DB, s: Settings, run_id: int, p) -> bool:
+    """Read and record one product's latest version; False when the read failed."""
     started, stamp = time.monotonic(), runs.now()
     try:
         if p["reader"] == "prometheus":
@@ -117,7 +120,7 @@ def _latest(db: DB, s: Settings, run_id: int, p) -> None:
             p["rev"],
         )
         runs.source(db, run_id, p["name"], error=why, seconds=time.monotonic() - started)
-        return
+        return False
     db.run(
         "UPDATE products SET latest_since = CASE WHEN latest = ? THEN latest_since ELSE ? END,"
         " new_at = CASE WHEN latest = ? THEN new_at ELSE NULL END,"
@@ -131,6 +134,7 @@ def _latest(db: DB, s: Settings, run_id: int, p) -> None:
         p["rev"],
     )
     runs.source(db, run_id, p["name"], count=1, seconds=time.monotonic() - started)
+    return True
 
 
 def _installed(db: DB, s: Settings, run_id: int, rows) -> None:
