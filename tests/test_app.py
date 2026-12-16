@@ -5,7 +5,6 @@ Every device and product here is invented."""
 
 import html
 import io
-import os
 import re
 import ssl
 import urllib.error
@@ -29,9 +28,6 @@ def product(**given):
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    for name in list(os.environ):
-        if name.startswith("FIRMWATCH_") or name in ("APPRISE_URLS", "APP_VERSION"):
-            monkeypatch.delenv(name)
     monkeypatch.setenv("FIRMWATCH_DATA", str(tmp_path))
     monkeypatch.setenv("FIRMWATCH_PUBLIC_URL", BASE)
     monkeypatch.setenv("FIRMWATCH_PROMETHEUS_URL", "http://prometheus.example.test:9090")
