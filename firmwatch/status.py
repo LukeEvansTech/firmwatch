@@ -25,7 +25,7 @@ STATES = {
     "failed": ("Check failed", "bad"),
     "unchecked": ("Not checked yet", ""),
     "not-read": ("Not read", ""),
-    "no-devices": ("Installed not read", "warn"),
+    "no-devices": ("No installed version", "warn"),
 }
 
 

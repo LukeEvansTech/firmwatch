@@ -15,8 +15,8 @@ _DOTTED = re.compile(r"v?(\d+(?:\.\d+)*)")
 _LETTERED = re.compile(r"v?(\d+(?:\.\d+)*)([a-z]?)")
 _PREFIXED = re.compile(r"([A-Z0-9]*[A-Z])(\d+)")
 _HOTFIX = re.compile(r"(.+?)(?:[_p](\d+))?")
-_RELEASE = re.compile(r"(.+?)(?:-(alpha|beta|rc)\.?(\d+)?)?")
-_STAGES = {"alpha": 0, "beta": 1, "rc": 2, None: 3}
+_RELEASE = re.compile(r"(.+?)(?:[-.](dev|alpha|beta|rc)\.?(\d+)?)?")
+_STAGES = {"dev": 0, "alpha": 1, "beta": 2, "rc": 3, None: 4}
 
 
 def dotted(v: str) -> Key | None:
@@ -54,7 +54,7 @@ def hotfix(v: str) -> Key | None:
 
 
 def release(v: str) -> Key | None:
-    """TrueNAS: ``27.0.0-BETA.1`` < ``27.0.0-RC.1`` < ``27.0.0`` < ``27.0.1``."""
+    """TrueNAS: ``27.0.0-BETA.1`` < ``27.0.0-RC.1`` < ``27.0.0`` < ``27.0.1``. SMLIGHT: ``3.3.8.dev7`` < ``3.3.8``."""
     m = _RELEASE.fullmatch(v.strip().lower())
     base = dotted(m.group(1)) if m else None
     if m is None or base is None:

@@ -43,6 +43,7 @@ FIELDS = (
     "installed",
     "file",
     "notes_url",
+    "update_url",
 )
 
 SCHEMA = runs.SCHEMA + llm_cache.SCHEMA + """
@@ -126,6 +127,8 @@ def migrate(c: sqlite3.Connection) -> None:
     # Added in 0.9.0: when the latest version was announced, for the New badge.
     add_column(c, "products", "new_at", "TEXT")
     add_column(c, "products", "notes_url", "TEXT NOT NULL DEFAULT ''")
+    # Added in 0.23.0: where a person goes to install an update; the product's name links there.
+    add_column(c, "products", "update_url", "TEXT NOT NULL DEFAULT ''")
 
 
 _LABEL = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -201,6 +204,10 @@ def check(p: dict) -> None:
         u = urlsplit(notes)
         if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password:
             raise Refused("The release notes page must be an http or https address, no user.")
+    if where := p.get("update_url", ""):
+        u = urlsplit(where)
+        if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password:
+            raise Refused("Where you update it must be an http or https address, no user.")
     if p["query"]:
         if not (_LABEL.fullmatch(p["device_label"]) and _LABEL.fullmatch(p["version_label"])):
             raise Refused("A query needs the labels naming the device and the version.")

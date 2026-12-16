@@ -1,3 +1,7 @@
+{# The name goes to where the person installs the update, when the product says where. #}
+{% macro title(p) %}
+{% if p["update_url"] %}<a href="{{ p['update_url'] }}"><b>{{ p["name"] }}</b></a>{% else %}<b>{{ p["name"] }}</b>{% endif %}
+{% endmacro %}
 {% macro source(p) %}
 {% if p["url"] %}<a href="{{ p['url'] }}">Vendor page</a>{% endif %}
 {% endmacro %}
