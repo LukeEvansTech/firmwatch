@@ -11,5 +11,5 @@
     {{ m.row(d, p.row["name"], open, p.row["latest"] ~ ", " ~ (p.behind | length) ~ " behind, out since " ~ (p.row["latest_since"] or "")[:10]) }}
   {% endfor %}
   {% endif %}
-  {{ m.end(d, coverage, link("/"), "Open Firmwatch") }}
+  {{ m.end(d, web=link("/"), label="Open Firmwatch") }}
 {% endcall %}

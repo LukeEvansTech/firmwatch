@@ -131,7 +131,8 @@ def test_a_failed_read_keeps_the_last_good_version_and_is_never_up_to_date(env):
     run_id = sweep.run(db, s)
     [p] = status.products(db)
     assert p.row["latest"] == "1.0" and p.state == "failed"
-    assert "HTTP 403, the vendor refused the read" in sweep.coverage(db, run_id)[0]
+    why = "HTTP 403, the vendor refused the read"
+    assert why in TestClient(create_app(s, db), base_url=BASE).get("/runs").text
     # The only version source failed; installed versions alone do not make it a check.
     assert runs.last_success(db, sweep.DELIVERED) == before
     assert db.one("SELECT status FROM runs WHERE id = ?", run_id)["status"] == "failed"
@@ -505,7 +506,8 @@ def test_a_failed_fetch_keeps_nothing_shows_why_and_is_tried_again(env, vendor):
     state["latest"]["Router"] = "7.1"
     run_id = sweep.run(db, s)
     assert db.one("SELECT file_error FROM products WHERE id = ?", pid)["file_error"] == "HTTP 404"
-    assert "Files: check failed" in " ".join(sweep.coverage(db, run_id))
+    files = db.one("SELECT * FROM run_sources WHERE run_id = ? AND name = ?", run_id, sweep.FILES)
+    assert files["count"] is None and files["error"]
     assert not list((s.common.db_path.parent / "files").glob("**/*.part"))
     served["https://dl.vendor.example/7.1.npk"] = (b"fw",)
     sweep.run(db, s)
@@ -888,22 +890,29 @@ def test_the_mail_s_one_button_opens_the_updates_page_and_the_mail_records_nothi
     monkeypatch.setenv("FIRMWATCH_MAIL_TO", "b@example.test")
     s = config.load()
     mailed = []
-    monkeypatch.setattr(sweep.mail, "send", lambda *a, **k: mailed.append(a[5]) or "sent")
+    monkeypatch.setattr(sweep.mail, "send", lambda *a, **k: mailed.extend(a[5:7]) or "sent")
     bmc(db)
     state["installed"]["fw_info"] = {"node-a": "1.0"}
     state["latest"]["Board X BMC"] = "1.0"
     sweep.run(db, s)
     state["latest"]["Board X BMC"] = "1.1"
     sweep.run(db, s)
+    for part in mailed:  # the HTML and the plain text say nothing of the sources
+        assert "Board X BMC" in part and ": read" not in part and sweep.INSTALLED not in part
     assert "Skip" not in mailed[0] and "/mail/" not in mailed[0] and "Vendor page" in mailed[0]
     assert mailed[0].count("Open in Firmwatch") == 1
     [link] = re.findall(r'href="([^"]*/open\?[^"]*)"', mailed[0])
     client = TestClient(create_app(s, db), base_url=BASE, follow_redirects=False)
-    sent_to = {
-        agent: client.get(html.unescape(link), headers={"user-agent": agent}).headers["location"]
-        for agent in ("iPhone", "Macintosh")
-    }
-    assert sent_to == {"iPhone": "firmwatch://open?path=updates", "Macintosh": "/"}
+
+    def sent_to(agent):
+        got = client.get(html.unescape(link), headers={"user-agent": agent})
+        return got.headers["location"]
+
+    assert sent_to("iPhone") == "/"  # no phone on record: Safari cannot open the app's link
+    for version, to in (("0.2.0", "/"), ("0.3.0", "firmwatch://open?path=updates")):
+        phone = {"user-agent": f"Firmwatch/{version} (9; iOS 27.2)"}
+        assert client.get("/api/v1/status", headers=phone).status_code == 200
+        assert sent_to("iPhone") == to and sent_to("Macintosh") == "/"
 
 
 def test_a_skip_link_in_a_mail_already_sent_records_once_and_undo_puts_it_back(env, monkeypatch):

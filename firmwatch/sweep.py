@@ -55,22 +55,6 @@ def reason(e: Exception) -> str:
     return type(e).__name__
 
 
-def coverage(db: DB, run_id: int) -> list[str]:
-    """One line per source of a check, in this app's words."""
-    lines = []
-    for r in db.all("SELECT * FROM run_sources WHERE run_id = ? ORDER BY name", run_id):
-        if r["count"] is None:
-            lines.append(f"{r['name']}: check failed ({r['error']})")
-        elif r["name"] in (INSTALLED, FILES):
-            unit = "devices" if r["name"] == INSTALLED else "files saved"
-            lines.append(
-                f"{r['name']}: {r['count']} {unit}" + (f", {r['error']}" if r["error"] else "")
-            )
-        else:
-            lines.append(f"{r['name']}: read")
-    return lines
-
-
 def run(db: DB, s: Settings, trigger: str = "schedule", notify_on: bool = True) -> int:
     """Run one check; returns its run id, or 0 when another check is still going."""
     with runs.only(db) as mine:  # checks never overlap, across processes too
@@ -84,7 +68,7 @@ def _run(db: DB, s: Settings, trigger: str, notify_on: bool) -> int:
         vendors = [_latest(db, s, run_id, p) for p in rows if p["reader"] != "none"]
         _installed(db, s, run_id, [p for p in rows if p["query"]])
         _files(db, s, run_id)
-        result = deliver(db, s, run_id, _due(db)) if notify_on else "off"
+        result = deliver(db, s, _due(db)) if notify_on else "off"
         # After the alerts: the model is slow, and a release should not wait on its notes.
         c = s.common
         notes.run(db, LLM(c.llm_url, c.llm_key, c.llm_model), s.common.db_path.parent, run_id)
@@ -253,14 +237,14 @@ def _due(db: DB) -> list[status.Product]:
     return due
 
 
-def deliver(db: DB, s: Settings, run_id: int, due: list[status.Product]) -> str:
+def deliver(db: DB, s: Settings, due: list[status.Product]) -> str:
     """Mail the check's new releases, then one alert per product; 'nothing new', 'off', a
     summary of what went, or 'failed: ...' when any send failed. A release is handled once
     the mail or its alert went."""
     if not due:
         return "nothing new"
     c = s.common
-    mailed = _mail(db, s, run_id, due) if c.mail_on else "off"
+    mailed = _mail(db, s, due) if c.mail_on else "off"
     results = [mailed]
     for prod in due:
         p = prod.row
@@ -303,18 +287,16 @@ def deliver(db: DB, s: Settings, run_id: int, due: list[status.Product]) -> str:
     return "off" if all(r == "off" for r in results) else "sent"
 
 
-def _mail(db: DB, s: Settings, run_id: int, due: list[status.Product]) -> str:
+def _mail(db: DB, s: Settings, due: list[status.Product]) -> str:
     c = s.common
     count = f"{len(due)} new firmware release{'s' if len(due) != 1 else ''}"
     subject = f"Firmwatch: {count}"
-    cover = coverage(db, run_id)
     ids = {p.row["id"] for p in due}
     outstanding = [p for p in status.products(db) if p.behind and p.row["id"] not in ids]
     html = ENV.get_template("mail.html").render(
         d=design.mail("firmwatch"),
         due=due,
         outstanding=outstanding,
-        coverage=cover,
         link=c.link,
         open=mail.open_link(c, "/", "updates"),  # the Updates page, and its tab on the phone
         subject=subject,
@@ -326,8 +308,6 @@ def _mail(db: DB, s: Settings, run_id: int, due: list[status.Product]) -> str:
         + [f"{p.row['name']}: {p.row['latest']}  {p.row['url']}" for p in due]
         + (["", "Still outstanding:"] if outstanding else [])
         + [f"{p.row['name']}: {p.row['latest']}, {len(p.behind)} behind" for p in outstanding]
-        + [""]
-        + cover
     )
     result = mail.send(
         c.smtp_host, c.smtp_port, c.mail_from, c.mail_to, subject, html, text, None, "Firmwatch"

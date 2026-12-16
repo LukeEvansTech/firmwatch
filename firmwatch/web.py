@@ -291,7 +291,8 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
     # shortcut: no mail carries this link since 2026-12-15; it and the two functions above stay
     # for mails already sent. Remove them after 2027-01-15.
     pages.mail_action(app, tpl, db=db, path=store.MAIL_PATH, act=mail_skip, undo=mail_unskip)
-    mail.open_page(app, tpl)  # where the mail's "Open in Firmwatch" button goes
+    # Where the mail's "Open in Firmwatch" button goes; the phone app opens the link from 0.3.0.
+    mail.open_page(app, tpl, db=db, since="0.3.0")
     pages.notifications_page(app, tpl, db=db, context=lambda request: chrome("alerts"))
     # The command and the scheduler's job stay "check"; the button's path is the shared one.
     pages.run_now(
