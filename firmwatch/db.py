@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 import sqlite3
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, urlsplit
 
 from fieldkit import llm_cache, runs
 from fieldkit.db import DB, add_column
@@ -43,6 +43,7 @@ FIELDS = (
     "installed",
     "file",
     "notes_url",
+    "update_url",
 )
 
 SCHEMA = runs.SCHEMA + llm_cache.SCHEMA + """
@@ -126,6 +127,8 @@ def migrate(c: sqlite3.Connection) -> None:
     # Added in 0.9.0: when the latest version was announced, for the New badge.
     add_column(c, "products", "new_at", "TEXT")
     add_column(c, "products", "notes_url", "TEXT NOT NULL DEFAULT ''")
+    # Added in 0.23.0: where a person goes to install an update; the product's name links there.
+    add_column(c, "products", "update_url", "TEXT NOT NULL DEFAULT ''")
 
 
 _LABEL = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -146,6 +149,15 @@ def open_db(path: Path) -> DB:
     return db
 
 
+def _split(url: str) -> SplitResult:
+    try:
+        u = urlsplit(url)
+        _ = u.port  # only read here: a port that is no port raises
+    except ValueError as e:
+        raise Refused("An address on the form is not a valid web address.") from e
+    return u
+
+
 def check(p: dict) -> None:
     """Refuse a product that cannot work. Values are never rewritten, only refused."""
     if not p["name"].strip() or len(p["name"]) > 120:
@@ -157,7 +169,7 @@ def check(p: dict) -> None:
     if p["component"] not in COMPONENTS:
         raise Refused("Component is BIOS, BMC or nothing.")
     if p["url"]:
-        u = urlsplit(p["url"])
+        u = _split(p["url"])
         if u.scheme not in ("http", "https") or not u.hostname:
             raise Refused("The page must be an http or https address.")
         if u.username or u.password:
@@ -187,7 +199,7 @@ def check(p: dict) -> None:
             raise Refused(f"The pattern is not a valid regular expression ({e.msg}).") from e
     rule = p.get("file", "")
     if rule.startswith(("http://", "https://")):
-        u = urlsplit(rule)
+        u = _split(rule)
         if not u.hostname or u.username or u.password:
             raise Refused("The file address must name a host and carry no user or password.")
     elif rule:
@@ -198,9 +210,13 @@ def check(p: dict) -> None:
         except re.error as e:
             raise Refused(f"The file pattern is not a valid regular expression ({e.msg}).") from e
     if notes := p.get("notes_url", ""):
-        u = urlsplit(notes)
+        u = _split(notes)
         if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password:
             raise Refused("The release notes page must be an http or https address, no user.")
+    if where := p.get("update_url", ""):
+        u = _split(where)
+        if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password:
+            raise Refused("Where you update it must be an http or https address, no user.")
     if p["query"]:
         if not (_LABEL.fullmatch(p["device_label"]) and _LABEL.fullmatch(p["version_label"])):
             raise Refused("A query needs the labels naming the device and the version.")

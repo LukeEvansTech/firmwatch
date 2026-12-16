@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import source %}
+{% from "_macros.html" import source, title %}
 {% block title %}Updates{% endblock %}
 {% block main %}
 {{ fkp.page_head("Updates", level=1) }}
@@ -12,7 +12,7 @@
       <tbody>
         {% for p in new %}
         <tr>
-          <td><b>{{ p.row["name"] }}</b> {{ fkp.badge("New", "ok") }}</td>
+          <td>{{ title(p.row) }} {{ fkp.badge("New", "ok") }}</td>
           <td class="num" data-label="Latest">{{ p.row["latest"] }}</td>
           <td class="num" data-label="First seen">{{ (p.row["latest_since"] or "")[:10] }}</td>
           <td data-label="Why not compared">{{ fkp.badge(*states[p.state]) }}</td>
@@ -35,7 +35,7 @@
       <tbody>
         {% for p in behind %}{% for d in p.behind %}
         <tr>
-          <td><b>{{ p.row["name"] }}</b>{% if p.new %} {{ fkp.badge("New", "ok") }}{% endif %}</td>
+          <td>{{ title(p.row) }}{% if p.new %} {{ fkp.badge("New", "ok") }}{% endif %}</td>
           <td data-label="Host">{{ d.host or "Typed" }}</td>
           <td data-label="Drive or part">{{ d.part }}</td>
           <td class="num" data-label="Installed">{{ d.installed }}</td>
@@ -61,6 +61,8 @@
                 {{ fkp.button("Set by hand until the source reads something else") }}
               </form>
             {% endcall %}
+            {% else %}
+            <a href="/products?open={{ p.row['id'] }}#p{{ p.row['id'] }}">Edit the typed version</a>
             {% endif %}
           </td>
         </tr>
@@ -81,7 +83,7 @@
       <tbody>
         {% for p, d in skipped %}
         <tr>
-          <td><b>{{ p.row["name"] }}</b></td>
+          <td>{{ title(p.row) }}</td>
           <td data-label="Host">{{ d.host or "Typed" }}</td>
           <td data-label="Drive or part">{{ d.part }}</td>
           <td class="num" data-label="Installed">{{ d.installed }}</td>
@@ -111,7 +113,7 @@
       <tbody>
         {% for p, d in by_hand %}
         <tr>
-          <td><b>{{ p.row["name"] }}</b></td>
+          <td>{{ title(p.row) }}</td>
           <td data-label="Host">{{ d.host }}</td>
           <td data-label="Drive or part">{{ d.part }}</td>
           <td class="num" data-label="Source reads">{{ d.reads }}</td>
