@@ -23,6 +23,11 @@ def test_the_name_links_to_where_the_update_is_installed(env):  # noqa: F811
     row = db.one("SELECT latest, rev FROM products WHERE id = ?", pid)
     assert row["latest"] == "1.1"  # the reading still stands
     assert '<a href="http://device.example.test/"><b>Board X BMC</b></a>' in web.get("/").text
-    for bad in ("javascript:alert(1)", "http://user:pw@device.example.test/"):
+    for bad in (
+        "javascript:alert(1)",
+        "http://user:pw@device.example.test/",
+        "http://[2001:db8::1/",
+        "http://device.example.test:84433/",
+    ):
         with pytest.raises(store.Refused):
             store.change(db, pid, row["rev"], {"update_url": bad})
