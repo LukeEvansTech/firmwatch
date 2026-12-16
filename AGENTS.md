@@ -76,7 +76,9 @@ holds what the code does not say.
   success answers 303; every write passes `guard.same_origin`; a GET never changes state. A
   check writes a reading only to the product as it read it (`rev`).
 - **A mail records nothing.** It has one "Open in Firmwatch" button, to the Updates page (the word
-  `updates` on the phone), and links to vendor pages. Skipping is on the Updates page and on the
+  `updates` on the phone), and links to vendor pages. It says nothing of how the sources did, in
+  the plain text as well: that is on the Runs page. An iPhone gets the web page until the last
+  phone to call had 0.3.0 or later (`since=` in `web.py`). Skipping is on the Updates page and on the
   phone's product page (`POST /api/v1/products/{id}/skip`), always with a typed reason; the phone
   names the version and device it showed, and is refused (409) when that has changed.
 - **`/mail/skip` is for mails sent before 2026-12-15**; remove it after 2027-01-15. It sets and
