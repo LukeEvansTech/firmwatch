@@ -42,6 +42,7 @@ FIX = Path(__file__).parent / "fixtures"
         ("release", "25.10-RC.1", "25.10.0", False),
         ("release", "v3.4.8", "v3.3.8.dev7", True),
         ("release", "3.3.8", "v3.3.8.dev7", True),  # a dev build comes before its release
+        ("release", "3.3.8", "3.3.8.dev.", None),
         ("release", "undefined", "25.10.8", None),
         ("dotted", "2.8a", "2.8", None),
         ("dotted", "S107", "1.0", None),

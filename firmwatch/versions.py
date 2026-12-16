@@ -15,7 +15,7 @@ _DOTTED = re.compile(r"v?(\d+(?:\.\d+)*)")
 _LETTERED = re.compile(r"v?(\d+(?:\.\d+)*)([a-z]?)")
 _PREFIXED = re.compile(r"([A-Z0-9]*[A-Z])(\d+)")
 _HOTFIX = re.compile(r"(.+?)(?:[_p](\d+))?")
-_RELEASE = re.compile(r"(.+?)(?:[-.](dev|alpha|beta|rc)\.?(\d+)?)?")
+_RELEASE = re.compile(r"(.+?)(?:[-.](dev|alpha|beta|rc)(?:\.?(\d+))?)?")
 _STAGES = {"dev": 0, "alpha": 1, "beta": 2, "rc": 3, None: 4}
 
 

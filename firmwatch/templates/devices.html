@@ -29,7 +29,7 @@
       <tbody>
         {% for d in p.devices %}
         <tr>
-          <td>{{ d.name or "Typed on the product's form" }}</td>
+          <td>{% if d.name %}{{ d.name }}{% else %}<a href="/products?open={{ p.row['id'] }}#p{{ p.row['id'] }}">Typed on the product's form</a>{% endif %}</td>
           <td class="num" data-label="Installed">{{ d.installed }}</td>
           <td data-label="State">{{ fkp.badge(*states[d.state]) }}{% if d.skip %} {{ d.skip }}{% endif %}{% if d.by_hand %} Set by hand (source reads {{ d.reads }}): {{ d.by_hand }}{% endif %}</td>
         </tr>

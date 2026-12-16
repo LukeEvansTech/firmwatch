@@ -61,6 +61,8 @@
                 {{ fkp.button("Set by hand until the source reads something else") }}
               </form>
             {% endcall %}
+            {% else %}
+            <a href="/products?open={{ p.row['id'] }}#p{{ p.row['id'] }}">Edit the typed version</a>
             {% endif %}
           </td>
         </tr>
