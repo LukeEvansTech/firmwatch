@@ -326,10 +326,20 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             return refused(request, STALE, 409)
         return RedirectResponse(f"/products?open={product_id}#p{product_id}", status_code=303)
 
-    @app.post("/products/{product_id}/remove", dependencies=writes)
-    def remove_product(request: Request, product_id: int, rev: int = Form(...)):
+    @app.get("/products/{product_id}/remove", response_class=HTMLResponse)
+    def confirm_removal(request: Request, product_id: int):
         try:
-            store.remove(db, product_id, rev)
+            product = store.confirmation(db, product_id)
+        except store.Stale as exc:
+            raise pages.not_found("Product not found", "Open Products", "/products") from exc
+        return page(request, "remove.html", "products", product=product)
+
+    @app.post("/products/{product_id}/remove", dependencies=writes)
+    def remove_product(
+        request: Request, product_id: int, rev: int = Form(...), proof: str = Form("")
+    ):
+        try:
+            store.remove(db, product_id, rev, proof)
         except store.Stale:
             return refused(request, STALE, 409)
         return RedirectResponse("/products", status_code=303)

@@ -1,9 +1,10 @@
 {% extends "fieldkit_base.html" %}{% import "fieldkit_page.html" as fkp %}
-{% block head %}{% if running %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
 {% block action %}
-<form method="post" action="/runs/now">
-  {{ fkp.button("Check now", disabled=running) }}
-</form>
+{% if running %}
+  <a class="btn" href="{{ fk.href(request.url.path, request.query_params) if request.method == 'GET' else '/runs' }}">Refresh now</a>
+{% else %}
+  <form method="post" action="/runs/now">{{ fkp.button("Check now") }}</form>
+{% endif %}
 {% endblock %}
 {% block status %}
 {{ fkp.run_status(last, running, "Last check", "Checking now", "Nothing checked yet", status_extra) }}

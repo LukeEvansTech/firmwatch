@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}Remove product{% endblock %}
+{% block main %}
+{% set text %}Stop checking <strong>{{ product.name }}</strong> and delete its readings for {{ fkp.count(product.devices, "device") }}, skips, corrections and release notes. Firmware files are kept. This cannot be undone.{% endset %}
+{{ fkp.confirm("Remove this product?", text, "/products/" ~ product.id ~ "/remove", "Remove product", "/products?open=" ~ product.id ~ "#p" ~ product.id, fields={"rev": product.rev, "proof": product.proof}) }}
+{% endblock %}

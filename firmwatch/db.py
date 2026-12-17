@@ -8,13 +8,14 @@ changed, and only if nobody changed the product since the form was drawn (``rev`
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from pathlib import Path
 from urllib.parse import SplitResult, urlsplit
 
 from fieldkit import llm_cache, runs
-from fieldkit.db import DB, add_column
+from fieldkit.db import DB, add_column, fingerprint, matches_fingerprint
 
 from . import sources, versions
 
@@ -279,8 +280,43 @@ def change(db: DB, product_id: int, rev: int, sent: dict) -> None:
             raise Refused("A product with that name already exists.") from e
 
 
-def remove(db: DB, product_id: int, rev: int) -> None:
+def confirmation(db: DB, product_id: int) -> dict:
     with db.tx() as c:
+        c.execute("BEGIN")
+        return _removal(c, product_id)
+
+
+def _removal(c: sqlite3.Connection, product_id: int) -> dict:
+    """Bind a confirmation to this product and the records its removal would cascade to.
+
+    SQLite can reuse an ID with the same revision. A skip, correction or reading can also
+    change without a new revision. Firmware files stay when the product goes.
+    """
+    row = c.execute("SELECT * FROM products WHERE id = ?", (product_id,)).fetchone()
+    if row is None:
+        raise Stale()
+    affected = {}
+    for table in ("devices", "skips", "corrections", "notes"):
+        children = c.execute(
+            f"SELECT * FROM {table} WHERE product_id = ? ORDER BY rowid",  # nosec B608: fixed names
+            (product_id,),
+        )
+        affected[table] = [fingerprint(json.dumps(tuple(r))) for r in children]
+    return {
+        "name": row["name"],
+        "id": row["id"],
+        "rev": row["rev"],
+        "proof": fingerprint(json.dumps((tuple(row), affected))),
+        "devices": len(affected["devices"]),
+    }
+
+
+def remove(db: DB, product_id: int, rev: int, proof: str) -> None:
+    with db.tx() as c:
+        c.execute("BEGIN IMMEDIATE")
+        current = _removal(c, product_id)
+        if not matches_fingerprint(c, proof, current["proof"]):
+            raise Stale()
         gone = c.execute("DELETE FROM products WHERE id = ? AND rev = ?", (product_id, rev))
         if gone.rowcount != 1:
             raise Stale()

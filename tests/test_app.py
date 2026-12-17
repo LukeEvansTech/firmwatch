@@ -541,7 +541,7 @@ def test_upload_download_and_a_name_that_cannot_leave_its_folder(env, monkeypatc
     assert lost.status_code == 404 and "That file is not kept here." in lost.text
     assert 'href="/files"' in lost.text
     assert client.post(f"/products/{pid}/files", data={"version": ""}).status_code == 400
-    store.remove(db, pid, 1)
+    store.remove(db, pid, 1, store.confirmation(db, pid)["proof"])
     assert "Removed products" in client.get("/files").text  # every version is kept
     kept = sweep.files.path(s.common.db_path.parent, f)
     assert client.post(f"/files/{f['id']}/delete", follow_redirects=False).status_code == 303
@@ -610,7 +610,7 @@ def test_a_skipped_version_is_not_behind_until_a_newer_one_comes(env, monkeypatc
     assert client.post(f"/products/{pid}/skip", data=form | {"reason": "old"}).status_code == 409
     assert [d.state for d in status.products(db)[0].devices] == ["behind", "behind"]
     old = shown("skip")
-    store.remove(db, pid, int(old["rev"]))
+    store.remove(db, pid, int(old["rev"]), store.confirmation(db, pid)["proof"])
     assert bmc(db) == pid
     check(db, s)
     assert client.post(f"/products/{pid}/skip", data=old | {"reason": "reused"}).status_code == 409
