@@ -3,7 +3,8 @@
 {% block title %}Updates{% endblock %}
 {% block main %}
 {{ fkp.page_head("Updates", level=1) }}
-<div data-runs-panel="new">
+{# Move a device from Behind to Skipped in one update, or keep both with a pending edit. #}
+<div data-runs-panel="readings">
 {% if new %}
 <section class="panel">
   {{ fkp.panel_head("New, no installed version to compare") }}
@@ -25,12 +26,10 @@
   </div>
 </section>
 {% endif %}
-</div>
-{% set editing = request.query_params.get("edit") == "1" %}
-<section class="panel" id="behind" data-runs-panel="behind">
+<section class="panel" id="behind">
   {{ fkp.panel_head("Behind, newest release first") }}
   {% if behind %}
-  {% if running and editing %}<p class="pad muted">This table stays in place while you enter a reason. <a href="/">Reload Updates</a> after finishing your edits to see the latest readings.</p>{% endif %}
+  {% if running and editing %}<p class="pad muted">These readings stay in place while you enter a reason. <a href="/">Reload Updates</a> after finishing your edits to see the latest readings.</p>{% endif %}
   <div class="scroll" tabindex="0" role="region" aria-label="Devices behind">
     <table>
       <thead>
@@ -47,7 +46,7 @@
           <td class="num" data-label="First seen">{{ (p.row["latest_since"] or "")[:10] }}</td>
           <td data-label="Source">{{ source(p.row) }}</td>
           <td data-label="Act">
-            {% if running and not editing %}
+            {% if watching %}
             <a href="/?edit=1#behind">Review actions…</a>
             {% else %}
             {% call fkp.fold("Skip " ~ p.row["latest"] ~ "…") %}
@@ -85,7 +84,6 @@
   {{ fkp.empty("Nothing is behind", "Every device whose version could be compared runs its latest firmware. The Devices page lists the ones that could not be compared.", "See every device", "/devices") }}
   {% endif %}
 </section>
-<div data-runs-panel="decisions">
 {% if skipped %}
 <section class="panel">
   {{ fkp.panel_head("Skipped") }}

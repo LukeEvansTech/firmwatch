@@ -64,6 +64,11 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
                 )
                 for p in all_products
                 if p.row["error"] or p.row["devices_error"]
+            ]
+            + [
+                ("bad", f"{p.row['name']} file fetch failed: {p.row['file_error']}")
+                for p in all_products
+                if nav == "products" and p.row["file_error"]
             ],
             "states": status.STATES,
         }

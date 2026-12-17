@@ -1,5 +1,8 @@
 {% extends "fieldkit_base.html" %}{% import "fieldkit_page.html" as fkp %}
 {% set live_page = request.method == "GET" and request.url.path in ("/", "/devices", "/products", "/files") %}
+{# Keep the final response read-only too. Refresh now can still run after polling ends. #}
+{% set editing = request.query_params.get("edit") == "1" %}
+{% set watching = not editing and request.url.path in ("/", "/files") and (running or request.query_params.get("live") == "1") %}
 {% block action %}
 <div data-runs-panel="actions">
   {% if running and not live_page %}
@@ -10,7 +13,7 @@
 </div>
 {% endblock %}
 {% block status %}
-{% if running and live_page %}{{ fkp.runs_refresh(fk.href(request.url.path, request.query_params)) }}{% endif %}
+{% if running and live_page %}{{ fkp.runs_refresh(fk.href(request.url.path, request.query_params, live=1 if watching else none)) }}{% endif %}
 <div data-runs-panel="status">
   {{ fkp.run_status(last, running, "Last check", "Checking now", "Nothing checked yet", status_extra) }}
 </div>
