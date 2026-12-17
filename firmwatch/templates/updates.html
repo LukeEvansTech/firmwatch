@@ -3,8 +3,7 @@
 {% block title %}Updates{% endblock %}
 {% block main %}
 {{ fkp.page_head("Updates", level=1) }}
-{# Move a device from Behind to Skipped in one update, or keep both with a pending edit. #}
-<div data-runs-panel="readings">
+<div data-runs-panel="new">
 {% if new %}
 <section class="panel">
   {{ fkp.panel_head("New, no installed version to compare") }}
@@ -26,6 +25,9 @@
   </div>
 </section>
 {% endif %}
+</div>
+{# Move a device from Behind to Skipped in one update, or keep both with a pending edit. #}
+<div data-runs-panel="readings">
 <section class="panel" id="behind">
   {{ fkp.panel_head("Behind, newest release first") }}
   {% if behind %}
@@ -120,6 +122,8 @@
   </div>
 </section>
 {% endif %}
+</div>
+<div data-runs-panel="corrections">
 {% if by_hand %}
 <section class="panel">
   {{ fkp.panel_head("Set by hand") }}

@@ -92,6 +92,7 @@ def test_refresh_after_a_check_keeps_skips_and_behind_in_one_readonly_panel(tmp_
     assert 'aria-label="Skipped versions"' in refreshed and "phone" in refreshed
     for page in (updates, refreshed, client.get("/?edit=1").text):
         assert page.count('data-runs-panel="readings"') == 1
+        assert 'data-runs-panel="new"' in page and 'data-runs-panel="corrections"' in page
         assert 'data-runs-panel="decisions"' not in page
 
 
@@ -133,6 +134,8 @@ def test_retained_install_form_checks_the_reading_and_the_product(tmp_path, monk
     assert client.post(action, data=current).status_code == 409
     db.run("UPDATE products SET latest = '1.3' WHERE id = ?", pid)
     assert client.post(action, data=shown(), follow_redirects=False).status_code == 303
+    section = client.get("/?edit=1").text.split('data-runs-panel="corrections"', 1)[1]
+    assert "checked the console" in section and 'name="reason"' not in section
     saved = db.one("SELECT * FROM corrections")
     assert (saved["reads"], saved["installed"]) == ("1.1", "1.3")
 
