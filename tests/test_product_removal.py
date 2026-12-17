@@ -25,9 +25,12 @@ def test_removing_a_product_needs_confirmation_of_the_same_record(tmp_path, monk
     client = TestClient(create_app(s, db), base_url=BASE)
     path = f"/products/{pid}/remove"
     products = client.get("/products").text
-    assert f'href="{path}"' in products and f'action="{path}"' not in products
+    source = f"{path}?rev=1&instance=" + db.one("SELECT instance FROM products")["instance"]
+    assert (
+        f'href="{source.replace("&", "&amp;")}"' in products and f'action="{path}"' not in products
+    )
     with runs.only(db):
-        ask = client.get(path).text
+        ask = client.get(source).text
         assert 'http-equiv="refresh"' not in ask
         assert "Board X BMC" in ask and "files are kept" in ask
         assert f'href="/products?open={pid}#p{pid}">Cancel' in ask
@@ -45,6 +48,7 @@ def test_removing_a_product_needs_confirmation_of_the_same_record(tmp_path, monk
     assert client.post(path, data=before_read).status_code == 409
     changed = removal_fields(client, pid)
     store.change(db, pid, 1, {"name": "New name"})
+    assert client.get(source).status_code == 409
     assert client.post(path, data=changed).status_code == 409
     now = removal_fields(client, pid)
     assert client.post(path, data=now, follow_redirects=False).status_code == 303
@@ -52,5 +56,6 @@ def test_removing_a_product_needs_confirmation_of_the_same_record(tmp_path, monk
     assert client.post(path, data=now).status_code == 409
     assert client.get(path).status_code == 404
     assert bmc(db) == pid  # SQLite has reused the id and revision 1
+    assert client.get(source).status_code == 409
     assert client.post(path, data=fields).status_code == 409
     assert db.one("SELECT name FROM products")["name"] == "Board X BMC"

@@ -306,6 +306,7 @@ def _removal(c: sqlite3.Connection, product_id: int) -> dict:
         "name": row["name"],
         "id": row["id"],
         "rev": row["rev"],
+        "instance": row["instance"],
         "proof": fingerprint(json.dumps((tuple(row), affected))),
         "devices": len(affected["devices"]),
     }

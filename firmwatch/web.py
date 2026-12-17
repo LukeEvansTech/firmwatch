@@ -332,6 +332,9 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             product = store.confirmation(db, product_id)
         except store.Stale as exc:
             raise pages.not_found("Product not found", "Open Products", "/products") from exc
+        seen = pages.list_filters(request, ("rev", "instance"))
+        if seen and seen != {"rev": str(product["rev"]), "instance": product["instance"]}:
+            return refused(request, STALE, 409)
         return page(request, "remove.html", "products", product=product)
 
     @app.post("/products/{product_id}/remove", dependencies=writes)

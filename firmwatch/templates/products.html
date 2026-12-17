@@ -39,7 +39,7 @@
     {{ fields(p, readers, schemes, "p" ~ p["id"]) }}
     <div class="row">{{ fkp.button("Apply") }}</div>
   </form>
-  <div class="pad"><a href="/products/{{ p['id'] }}/remove">Remove {{ p["name"] }}…</a></div>
+  <div class="pad"><a href="{{ fk.href('/products/' ~ p['id'] ~ '/remove', rev=p['rev'], instance=p['instance']) }}">Remove {{ p["name"] }}…</a></div>
 {% endcall %}
 {% endfor %}
 </section>
