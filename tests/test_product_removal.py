@@ -2,9 +2,10 @@
 
 import re
 
+import pytest
 from fastapi.testclient import TestClient
 from fieldkit import runs
-from firmwatch import config
+from firmwatch import config, files
 from firmwatch import db as store
 from firmwatch.web import create_app
 from test_app import BASE, bmc, product
@@ -41,12 +42,62 @@ def test_live_checks_update_status_and_results_but_leave_the_forms_alone(tmp_pat
             assert 'data-runs-panel="status"' in page and 'data-runs-panel="actions"' in page
             assert 'http-equiv="refresh"' not in page
         assert 'data-runs-panel="devices"' in client.get("/devices").text
-        assert f'data-runs-panel="files-{pid}"' in client.get("/files").text
-        assert "Reload Updates" in client.get("/").text
+        listing = client.get("/files").text
+        assert 'data-runs-panel="files"' in listing and 'type="file"' not in listing
+        assert f'href="/files?edit=1#p{pid}"' in listing
+        uploads = client.get("/files?edit=1").text
+        assert (
+            "Reload Files" in uploads and 'type="file"' in uploads and 'value="1.2"' not in uploads
+        )
+        updates = client.get("/").text
+        assert 'href="/?edit=1#behind"' in updates and 'name="reason"' not in updates
+        edit = client.get("/?edit=1").text
+        assert "Reload Updates" in edit and 'name="reason"' in edit
         assert "data-runs-refresh" not in client.get(f"/products/{pid}/remove").text
     for path in paths:
         page = client.get(path).text
         assert "data-runs-refresh" not in page and 'data-runs-panel="status"' in page
+
+    assert 'name="reason"' in client.get("/").text
+    assert 'value="1.2"' in client.get("/files").text
+
+
+def test_upload_requires_the_product_instance_and_revision_seen_on_the_form(tmp_path, monkeypatch):
+    monkeypatch.setenv("FIRMWATCH_DATA", str(tmp_path))
+    monkeypatch.setenv("FIRMWATCH_PUBLIC_URL", BASE)
+    settings = config.load()
+    db = store.open_db(settings.common.db_path)
+    pid = bmc(db)
+    client = TestClient(create_app(settings, db), base_url=BASE)
+    page = client.get("/files").text
+    fields = dict(re.findall(r'type="hidden" name="(instance|rev)" value="([^"]*)"', page))
+    assert fields == dict(db.one("SELECT instance, CAST(rev AS TEXT) AS rev FROM products"))
+    fields["version"] = "1.2"
+
+    def submit():
+        return client.post(f"/products/{pid}/files", data=fields, files={"file": ("fw.bin", b"x")})
+
+    store.change(db, pid, 1, {"name": "Renamed"})
+    assert submit().status_code == 409
+    store.remove(db, pid, 2, store.confirmation(db, pid)["proof"])
+    assert bmc(db) == pid
+    assert submit().status_code == 409
+    assert not db.all("SELECT * FROM files")
+
+
+def test_an_edit_during_a_large_upload_cannot_redirect_the_file(tmp_path):
+    db = store.open_db(tmp_path / "firmwatch.db")
+    pid = bmc(db)
+    row = db.one("SELECT * FROM products")
+
+    def chunks():
+        yield b"x"
+        store.change(db, pid, 1, {"name": "Renamed"})
+
+    with pytest.raises(store.Stale):
+        files.save(db, tmp_path, row, "1.2", "fw.bin", "upload", chunks())
+    assert not db.all("SELECT * FROM files")
+    assert not list(files.root(tmp_path).iterdir())
 
 
 def test_removing_a_product_needs_confirmation_of_the_same_record(tmp_path, monkeypatch):

@@ -55,10 +55,12 @@
 {% block main %}
 {{ fkp.page_head("Files", level=1) }}
 <p class="muted">Every version's file is kept until you delete it. Files are only stored here: nothing runs or flashes them. A deleted vendor file of the latest version is fetched again at the next check.</p>
+{% set editing = request.query_params.get("edit") == "1" %}
+<div data-runs-panel="files">
+{% if running and editing %}<p class="muted">The list stays in place while you choose a file. <a href="/files">Reload Files</a> after finishing your uploads to see the latest versions.</p>{% endif %}
 {% for p in products %}
 {% set rows = kept.get(p["id"], []) %}
 <section class="panel" id="p{{ p['id'] }}">
-  <div data-runs-panel="files-{{ p['id'] }}">
   {{ fkp.panel_head(p["name"]) }}
   <div class="pad">
     <dl class="facts">
@@ -73,13 +75,17 @@
     </dl>
   </div>
   {% if rows %}{{ listing(rows, p["name"], notes) }}{% endif %}
-  </div>
-  {% if running %}<p class="pad muted">Check the version before uploading. The file and version you entered stay in place during a check.</p>{% endif %}
+  {% if running and not editing %}
+  <p class="pad"><a href="/files?edit=1#p{{ p['id'] }}">Upload a file…</a></p>
+  {% else %}
   <form class="pad" method="post" action="/products/{{ p['id'] }}/files" enctype="multipart/form-data">
-    {{ fkp.text("version", "Version", p["latest"] or "", required=true, maxlength=60) }}
+    <input type="hidden" name="instance" value="{{ p['instance'] }}" />
+    <input type="hidden" name="rev" value="{{ p['rev'] }}" />
+    {{ fkp.text("version", "Version", "" if running else (p["latest"] or ""), required=true, maxlength=60) }}
     {{ fkp.file("file", "File", required=true) }}
     <div class="row">{{ fkp.button("Upload") }}</div>
   </form>
+  {% endif %}
 </section>
 {% endfor %}
 {% if kept.get(None) %}
@@ -88,4 +94,5 @@
   {{ listing(kept.get(None), "removed products", notes, true) }}
 </section>
 {% endif %}
+</div>
 {% endblock %}

@@ -523,7 +523,7 @@ def test_upload_download_and_a_name_that_cannot_leave_its_folder(env, monkeypatc
     pid = store.add(db, product(name="Board", reader="none"))
     sent = client.post(
         f"/products/{pid}/files",
-        data={"version": "2.8a"},
+        data={"version": "2.8a", **db.one("SELECT rev, instance FROM products")},
         files={"file": ("../../etc/BIOS 2.8a.zip", b"bios", "application/zip")},
         follow_redirects=False,
     )

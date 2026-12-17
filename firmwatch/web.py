@@ -204,6 +204,8 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             return refused(request, STALE, 409)
         if not version or len(version) > 60:
             return refused(request, "Say which version the file is.")
+        if form.get("instance") != p["instance"] or form.get("rev") != str(p["rev"]):
+            return refused(request, STALE, 409)
         if sent is None or isinstance(sent, str) or not sent.filename:
             return refused(request, "Choose a file to upload.")
         chunks = iter(lambda: sent.file.read(files.CHUNK), b"")
@@ -211,6 +213,8 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             await run_in_threadpool(
                 files.save, db, data, p, version, files.safe_name(sent.filename), "upload", chunks
             )
+        except store.Stale:
+            return refused(request, STALE, 409)
         except ValueError as e:
             return refused(request, f"Not kept: {e}.")
         return RedirectResponse(f"/files#p{product_id}", status_code=303)
