@@ -121,6 +121,12 @@ CREATE TABLE IF NOT EXISTS notes (
 
 
 def migrate(c: sqlite3.Connection) -> None:
+    # A deleted product's number can be reused, and two skips can share a second.
+    for table in ("products", "skips"):
+        add_column(c, table, "instance", "TEXT NOT NULL DEFAULT ''")
+        c.execute(
+            f"UPDATE {table} SET instance = hex(randomblob(16)) WHERE instance = ''"
+        )  # nosec B608
     # Added in 0.2.0: where a product's file is fetched from, and why the last fetch failed.
     add_column(c, "products", "file", "TEXT NOT NULL DEFAULT ''")
     add_column(c, "products", "file_error", "TEXT")
@@ -228,7 +234,7 @@ def add(db: DB, p: dict) -> int:
         with db.tx() as c:
             cols, marks = ", ".join(FIELDS), ", ".join("?" * len(FIELDS))
             cur = c.execute(
-                f"INSERT INTO products ({cols}) VALUES ({marks})",  # nosec B608: fixed names
+                f"INSERT INTO products ({cols}, instance) VALUES ({marks}, hex(randomblob(16)))",  # nosec B608: fixed names
                 [p[f].replace("\r\n", "\n") for f in FIELDS],
             )
             return int(cur.lastrowid or 0)
@@ -298,7 +304,7 @@ def skip(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     off and the device already has one."""
     done = c.execute(
         f"INSERT OR {'REPLACE' if replace else 'IGNORE'} INTO skips"
-        " (product_id, device, version, reason, saved) VALUES (?, ?, ?, ?, ?)",
+        " (product_id, device, version, reason, saved, instance) VALUES (?, ?, ?, ?, ?, hex(randomblob(16)))",
         (product_id, device, version, reason, saved),
     )
     return bool(done.rowcount == 1)
