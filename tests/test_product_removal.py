@@ -5,8 +5,9 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 from fieldkit import runs
-from firmwatch import config, files
+from firmwatch import config
 from firmwatch import db as store
+from firmwatch import files
 from firmwatch.web import create_app
 from test_app import BASE, bmc, product
 
