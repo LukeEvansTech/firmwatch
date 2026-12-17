@@ -64,7 +64,10 @@
             {% call fkp.fold("Already on " ~ p.row["latest"] ~ "…") %}
               <form method="post" action="/products/{{ p.row['id'] }}/installed">
                 <input type="hidden" name="device" value="{{ d.name }}" />
-                <input type="hidden" name="reads" value="{{ d.installed }}" />
+                <input type="hidden" name="instance" value="{{ p.row['instance'] }}" />
+                <input type="hidden" name="rev" value="{{ p.row['rev'] }}" />
+                <input type="hidden" name="reads" value="{{ d.reads or d.installed }}" />
+                <input type="hidden" name="displayed" value="{{ d.installed }}" />
                 <input type="hidden" name="installed" value="{{ p.row['latest'] }}" />
                 {{ fkp.text("reason", "How you know", required=true, maxlength=500) }}
                 {{ fkp.button("Set by hand until the source reads something else") }}
