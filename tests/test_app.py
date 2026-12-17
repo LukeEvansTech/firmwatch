@@ -701,10 +701,9 @@ def test_the_prometheus_latest_reader_takes_the_newest_label_and_fails_on_none(m
         sweep.installed.latest("http://prometheus.example.test", "q", "dotted")
 
 
-def test_new_releases_show_on_the_page_and_the_mail_lists_what_is_still_outstanding(
-    env, monkeypatch
-):
+def test_new_releases_and_compact_mail_include_outstanding_products(env, monkeypatch):
     _, db, state = env
+    monkeypatch.setattr(sweep.mail, "CLIPPED", 1)
     for name, value in (("SMTP_HOST", "mail.example.test"), ("MAIL_FROM", "a@example.test")):
         monkeypatch.setenv(f"FIRMWATCH_{name}", value)
     monkeypatch.setenv("FIRMWATCH_MAIL_TO", "b@example.test")
@@ -724,6 +723,7 @@ def test_new_releases_show_on_the_page_and_the_mail_lists_what_is_still_outstand
     assert len(mailed) == 1
     html, text = mailed[0]
     assert "New releases" in html and "Still outstanding" in html
+    assert "2 items" in html and "Gateway OS" in html and "Board X BMC" in html
     assert text.index("Gateway OS") < text.index("Still outstanding:") < text.index("Board X BMC")
     new = {p.row["name"]: p.new for p in status.products(db)}
     assert new == {"Board X BMC": False, "Gateway OS": True}

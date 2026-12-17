@@ -7,13 +7,21 @@ from fieldkit import runs
 from firmwatch import config
 from firmwatch import db as store
 from firmwatch.web import create_app
-from test_app import BASE, bmc
+from test_app import BASE, bmc, product
 
 
 def removal_fields(client, product_id):
     page = client.get(f"/products/{product_id}/remove")
     assert page.status_code == 200
     return dict(re.findall(r'type="hidden" name="([^"]+)" value="([^"]*)"', page.text))
+
+
+def test_confirmed_device_count_includes_a_manually_entered_version(tmp_path):
+    db = store.open_db(tmp_path / "firmwatch.db")
+    pid = store.add(db, product(name="Printer", reader="none", installed="2.0"))
+    assert store.confirmation(db, pid)["devices"] == 1
+    store.change(db, pid, 1, {"installed": ""})
+    assert store.confirmation(db, pid)["devices"] == 0
 
 
 def test_removing_a_product_needs_confirmation_of_the_same_record(tmp_path, monkeypatch):
