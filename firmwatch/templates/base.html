@@ -1,10 +1,17 @@
 {% extends "fieldkit_base.html" %}{% import "fieldkit_page.html" as fkp %}
-{% block head %}{% if running %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
+{% set live_page = request.method == "GET" and request.url.path in ("/", "/devices", "/products", "/files") %}
 {% block action %}
-<form method="post" action="/runs/now">
-  {{ fkp.button("Check now", disabled=running) }}
-</form>
+<div data-runs-panel="actions">
+  {% if running and not live_page %}
+    <a class="btn" href="/runs">Follow the check</a>
+  {% else %}
+    <form method="post" action="/runs/now">{{ fkp.button("Check now", disabled=running) }}</form>
+  {% endif %}
+</div>
 {% endblock %}
 {% block status %}
-{{ fkp.run_status(last, running, "Last check", "Checking now", "Nothing checked yet", status_extra) }}
+{% if running and live_page %}{{ fkp.runs_refresh(fk.href(request.url.path, request.query_params)) }}{% endif %}
+<div data-runs-panel="status">
+  {{ fkp.run_status(last, running, "Last check", "Checking now", "Nothing checked yet", status_extra) }}
+</div>
 {% endblock %}

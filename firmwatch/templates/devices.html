@@ -3,6 +3,7 @@
 {% block title %}Devices{% endblock %}
 {% block main %}
 {{ fkp.page_head("Devices", level=1) }}
+<div data-runs-panel="devices">
 {% for p in products %}
 <section class="panel">
   {% call fkp.panel_head(p.row["name"]) %}{{ fkp.badge(*states[p.state]) }}{% endcall %}
@@ -44,4 +45,5 @@
   {{ fkp.empty("No products yet", "Add a product to start watching its firmware.", "Add a product", "/products?open=add#add") }}
 </section>
 {% endfor %}
+</div>
 {% endblock %}

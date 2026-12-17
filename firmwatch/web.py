@@ -204,6 +204,8 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             return refused(request, STALE, 409)
         if not version or len(version) > 60:
             return refused(request, "Say which version the file is.")
+        if form.get("instance") != p["instance"] or form.get("rev") != str(p["rev"]):
+            return refused(request, STALE, 409)
         if sent is None or isinstance(sent, str) or not sent.filename:
             return refused(request, "Choose a file to upload.")
         chunks = iter(lambda: sent.file.read(files.CHUNK), b"")
@@ -211,6 +213,8 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             await run_in_threadpool(
                 files.save, db, data, p, version, files.safe_name(sent.filename), "upload", chunks
             )
+        except store.Stale:
+            return refused(request, STALE, 409)
         except ValueError as e:
             return refused(request, f"Not kept: {e}.")
         return RedirectResponse(f"/files#p{product_id}", status_code=303)
@@ -326,10 +330,23 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             return refused(request, STALE, 409)
         return RedirectResponse(f"/products?open={product_id}#p{product_id}", status_code=303)
 
-    @app.post("/products/{product_id}/remove", dependencies=writes)
-    def remove_product(request: Request, product_id: int, rev: int = Form(...)):
+    @app.get("/products/{product_id}/remove", response_class=HTMLResponse)
+    def confirm_removal(request: Request, product_id: int):
         try:
-            store.remove(db, product_id, rev)
+            product = store.confirmation(db, product_id)
+        except store.Stale as exc:
+            raise pages.not_found("Product not found", "Open Products", "/products") from exc
+        seen = pages.list_filters(request, ("rev", "instance"))
+        if seen and seen != {"rev": str(product["rev"]), "instance": product["instance"]}:
+            return refused(request, STALE, 409)
+        return page(request, "remove.html", "products", product=product)
+
+    @app.post("/products/{product_id}/remove", dependencies=writes)
+    def remove_product(
+        request: Request, product_id: int, rev: int = Form(...), proof: str = Form("")
+    ):
+        try:
+            store.remove(db, product_id, rev, proof)
         except store.Stale:
             return refused(request, STALE, 409)
         return RedirectResponse("/products", status_code=303)

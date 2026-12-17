@@ -523,7 +523,7 @@ def test_upload_download_and_a_name_that_cannot_leave_its_folder(env, monkeypatc
     pid = store.add(db, product(name="Board", reader="none"))
     sent = client.post(
         f"/products/{pid}/files",
-        data={"version": "2.8a"},
+        data={"version": "2.8a", **db.one("SELECT rev, instance FROM products")},
         files={"file": ("../../etc/BIOS 2.8a.zip", b"bios", "application/zip")},
         follow_redirects=False,
     )
@@ -541,7 +541,7 @@ def test_upload_download_and_a_name_that_cannot_leave_its_folder(env, monkeypatc
     assert lost.status_code == 404 and "That file is not kept here." in lost.text
     assert 'href="/files"' in lost.text
     assert client.post(f"/products/{pid}/files", data={"version": ""}).status_code == 400
-    store.remove(db, pid, 1)
+    store.remove(db, pid, 1, store.confirmation(db, pid)["proof"])
     assert "Removed products" in client.get("/files").text  # every version is kept
     kept = sweep.files.path(s.common.db_path.parent, f)
     assert client.post(f"/files/{f['id']}/delete", follow_redirects=False).status_code == 303
@@ -610,7 +610,7 @@ def test_a_skipped_version_is_not_behind_until_a_newer_one_comes(env, monkeypatc
     assert client.post(f"/products/{pid}/skip", data=form | {"reason": "old"}).status_code == 409
     assert [d.state for d in status.products(db)[0].devices] == ["behind", "behind"]
     old = shown("skip")
-    store.remove(db, pid, int(old["rev"]))
+    store.remove(db, pid, int(old["rev"]), store.confirmation(db, pid)["proof"])
     assert bmc(db) == pid
     check(db, s)
     assert client.post(f"/products/{pid}/skip", data=old | {"reason": "reused"}).status_code == 409
@@ -701,10 +701,9 @@ def test_the_prometheus_latest_reader_takes_the_newest_label_and_fails_on_none(m
         sweep.installed.latest("http://prometheus.example.test", "q", "dotted")
 
 
-def test_new_releases_show_on_the_page_and_the_mail_lists_what_is_still_outstanding(
-    env, monkeypatch
-):
+def test_new_releases_and_compact_mail_include_outstanding_products(env, monkeypatch):
     _, db, state = env
+    monkeypatch.setattr(sweep.mail, "CLIPPED", 1)
     for name, value in (("SMTP_HOST", "mail.example.test"), ("MAIL_FROM", "a@example.test")):
         monkeypatch.setenv(f"FIRMWATCH_{name}", value)
     monkeypatch.setenv("FIRMWATCH_MAIL_TO", "b@example.test")
@@ -724,6 +723,7 @@ def test_new_releases_show_on_the_page_and_the_mail_lists_what_is_still_outstand
     assert len(mailed) == 1
     html, text = mailed[0]
     assert "New releases" in html and "Still outstanding" in html
+    assert "2 items" in html and "Gateway OS" in html and "Board X BMC" in html
     assert text.index("Gateway OS") < text.index("Still outstanding:") < text.index("Board X BMC")
     new = {p.row["name"]: p.new for p in status.products(db)}
     assert new == {"Board X BMC": False, "Gateway OS": True}

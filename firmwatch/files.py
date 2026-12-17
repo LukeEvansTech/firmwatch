@@ -23,6 +23,7 @@ from fieldkit import net, runs
 from fieldkit.db import DB
 
 from . import sources
+from .db import Stale
 
 LIMIT = 8 * 1024**3  # a TrueNAS update is 2 GB; nothing a vendor publishes for these is near 8
 CHUNK = 1 << 20
@@ -103,6 +104,15 @@ def save(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         if sha256 and digest.hexdigest() != sha256:
             raise ValueError("the file does not match the vendor's SHA-256")
         with db.tx() as c:
+            if origin == "upload":
+                # The product could change while a large file is being copied.
+                c.execute("BEGIN IMMEDIATE")
+                current = c.execute(
+                    "SELECT 1 FROM products WHERE id=? AND rev=? AND instance=?",
+                    (p["id"], p["rev"], p["instance"]),
+                )
+                if current.fetchone() is None:
+                    raise Stale()
             file_id = c.execute(
                 "INSERT INTO files (product_id, product, version, name, size, sha256, origin,"
                 " saved) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",

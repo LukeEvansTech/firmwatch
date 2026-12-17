@@ -293,7 +293,9 @@ def _mail(db: DB, s: Settings, due: list[status.Product]) -> str:
     subject = f"Firmwatch: {count}"
     ids = {p.row["id"] for p in due}
     outstanding = [p for p in status.products(db) if p.behind and p.row["id"] not in ids]
-    html = ENV.get_template("mail.html").render(
+    html = mail.render(
+        ENV.get_template("mail.html"),
+        count=len(due) + len(outstanding),
         d=design.mail("firmwatch"),
         due=due,
         outstanding=outstanding,
