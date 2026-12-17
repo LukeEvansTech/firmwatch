@@ -39,7 +39,8 @@ def test_live_checks_update_status_and_results_but_leave_the_forms_alone(tmp_pat
     with runs.only(db):
         for path in paths:
             page = client.get(path).text
-            assert f'data-runs-refresh="{path}"' in page
+            latest = path + "?live=1" if path in ("/", "/files") else path
+            assert f'data-runs-refresh="{latest}"' in page
             assert 'data-runs-panel="status"' in page and 'data-runs-panel="actions"' in page
             assert 'http-equiv="refresh"' not in page
         assert 'data-runs-panel="devices"' in client.get("/devices").text
@@ -61,6 +62,100 @@ def test_live_checks_update_status_and_results_but_leave_the_forms_alone(tmp_pat
 
     assert 'name="reason"' in client.get("/").text
     assert 'value="1.2"' in client.get("/files").text
+
+
+def test_refresh_after_a_check_keeps_skips_and_behind_in_one_readonly_panel(tmp_path, monkeypatch):
+    monkeypatch.setenv("FIRMWATCH_DATA", str(tmp_path))
+    monkeypatch.setenv("FIRMWATCH_PUBLIC_URL", BASE)
+    settings = config.load()
+    db = store.open_db(settings.common.db_path)
+    pid = bmc(db)
+    db.run("UPDATE products SET latest = '1.2' WHERE id = ?", pid)
+    db.run("INSERT INTO devices VALUES (?, 'router', '1.0')", pid)
+    client = TestClient(create_app(settings, db), base_url=BASE)
+    with runs.only(db):
+        links = [
+            re.search(r'data-runs-refresh="([^"]+)"', client.get(path).text)[1]
+            for path in ("/", "/files")
+        ]
+
+    # FieldKit retains Refresh now after the final poll and protects panels with inputs.
+    updates, listing = (client.get(link).text for link in links)
+    assert 'aria-label="Devices behind"' in updates and 'name="reason"' not in updates
+    assert 'name="file"' not in listing and f"/files?edit=1#p{pid}" in listing
+    assert 'name="file"' in client.get("/files?edit=1").text
+    assert 'name="reason"' in client.get("/?edit=1").text
+    with db.tx() as connection:
+        store.skip(connection, pid, "router", "1.2", "phone", "2026-12-17")
+    refreshed = client.get(links[0]).text
+    assert 'aria-label="Devices behind"' not in refreshed and "Nothing is behind" in refreshed
+    assert 'aria-label="Skipped versions"' in refreshed and "phone" in refreshed
+    for page in (updates, refreshed, client.get("/?edit=1").text):
+        assert page.count('data-runs-panel="readings"') == 1
+        assert 'data-runs-panel="new"' in page and 'data-runs-panel="corrections"' in page
+        assert 'data-runs-panel="decisions"' not in page
+
+
+def test_retained_install_form_checks_the_reading_and_the_product(tmp_path, monkeypatch):
+    monkeypatch.setenv("FIRMWATCH_DATA", str(tmp_path))
+    monkeypatch.setenv("FIRMWATCH_PUBLIC_URL", BASE)
+    settings = config.load()
+    db = store.open_db(settings.common.db_path)
+    pid = bmc(db)
+    client = TestClient(create_app(settings, db), base_url=BASE)
+    action = f"/products/{pid}/installed"
+
+    def shown():
+        page = client.get("/?edit=1").text
+        form = page.split(f'action="{action}"', 1)[1].split("</form>", 1)[0]
+        fields = dict(re.findall(r'type="hidden" name="([^"]+)" value="([^"]*)"', form))
+        return fields | {"reason": "checked the console"}
+
+    db.run("UPDATE products SET latest = '1.2' WHERE id = ?", pid)
+    db.run("INSERT INTO devices VALUES (?, 'router', '1.0')", pid)
+    with runs.only(db):
+        first = shown()
+        db.run("UPDATE devices SET installed = '1.1' WHERE product_id = ?", pid)
+    assert client.post(action, data=first).status_code == 409
+    second = shown()
+    db.run("UPDATE products SET latest = '1.3' WHERE id = ?", pid)
+    assert client.post(action, data=second).status_code == 409
+    db.run("UPDATE products SET latest = '1.2' WHERE id = ?", pid)
+    store.change(db, pid, 1, {"name": "Renamed"})
+    assert client.post(action, data=second).status_code == 409
+    store.remove(db, pid, 2, store.confirmation(db, pid)["proof"])
+    assert bmc(db) == pid
+    db.run("UPDATE products SET latest = '1.2' WHERE id = ?", pid)
+    db.run("INSERT INTO devices VALUES (?, 'router', '1.1')", pid)
+    assert client.post(action, data=second).status_code == 409
+    assert not db.all("SELECT * FROM corrections")
+    current = shown()
+    assert client.post(action, data=current, follow_redirects=False).status_code == 303
+    assert client.post(action, data=current).status_code == 409
+    db.run("UPDATE products SET latest = '1.3' WHERE id = ?", pid)
+    assert client.post(action, data=shown(), follow_redirects=False).status_code == 303
+    section = client.get("/?edit=1").text.split('data-runs-panel="corrections"', 1)[1]
+    assert "checked the console" in section and 'name="reason"' not in section
+    saved = db.one("SELECT * FROM corrections")
+    assert (saved["reads"], saved["installed"]) == ("1.1", "1.3")
+
+
+def test_product_fetch_errors_refresh_outside_the_preserved_form(tmp_path, monkeypatch):
+    monkeypatch.setenv("FIRMWATCH_DATA", str(tmp_path))
+    monkeypatch.setenv("FIRMWATCH_PUBLIC_URL", BASE)
+    settings = config.load()
+    db = store.open_db(settings.common.db_path)
+    pid = bmc(db)
+    client = TestClient(create_app(settings, db), base_url=BASE)
+    with runs.only(db):
+        db.run("UPDATE products SET file_error = 'Download failed' WHERE id = ?", pid)
+        page = client.get(f"/products?open={pid}").text
+        status = page.split('data-runs-panel="status"', 1)[1].split("</div>", 1)[0]
+        assert "Board X BMC" in status and "Download failed" in status
+        form = page.split(f'action="/products/{pid}"', 1)[1].split("</form>", 1)[0]
+        assert "Download failed" not in form
+        db.run("UPDATE products SET file_error = NULL WHERE id = ?", pid)
+    assert "Download failed" not in client.get("/products").text
 
 
 def test_upload_requires_the_product_instance_and_revision_seen_on_the_form(tmp_path, monkeypatch):

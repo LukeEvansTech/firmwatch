@@ -26,11 +26,12 @@
 </section>
 {% endif %}
 </div>
-{% set editing = request.query_params.get("edit") == "1" %}
-<section class="panel" id="behind" data-runs-panel="behind">
+{# Move a device from Behind to Skipped in one update, or keep both with a pending edit. #}
+<div data-runs-panel="readings">
+<section class="panel" id="behind">
   {{ fkp.panel_head("Behind, newest release first") }}
   {% if behind %}
-  {% if running and editing %}<p class="pad muted">This table stays in place while you enter a reason. <a href="/">Reload Updates</a> after finishing your edits to see the latest readings.</p>{% endif %}
+  {% if running and editing %}<p class="pad muted">These readings stay in place while you enter a reason. <a href="/">Reload Updates</a> after finishing your edits to see the latest readings.</p>{% endif %}
   <div class="scroll" tabindex="0" role="region" aria-label="Devices behind">
     <table>
       <thead>
@@ -47,7 +48,7 @@
           <td class="num" data-label="First seen">{{ (p.row["latest_since"] or "")[:10] }}</td>
           <td data-label="Source">{{ source(p.row) }}</td>
           <td data-label="Act">
-            {% if running and not editing %}
+            {% if watching %}
             <a href="/?edit=1#behind">Review actions…</a>
             {% else %}
             {% call fkp.fold("Skip " ~ p.row["latest"] ~ "…") %}
@@ -65,7 +66,10 @@
             {% call fkp.fold("Already on " ~ p.row["latest"] ~ "…") %}
               <form method="post" action="/products/{{ p.row['id'] }}/installed">
                 <input type="hidden" name="device" value="{{ d.name }}" />
-                <input type="hidden" name="reads" value="{{ d.installed }}" />
+                <input type="hidden" name="instance" value="{{ p.row['instance'] }}" />
+                <input type="hidden" name="rev" value="{{ p.row['rev'] }}" />
+                <input type="hidden" name="reads" value="{{ d.reads or d.installed }}" />
+                <input type="hidden" name="displayed" value="{{ d.installed }}" />
                 <input type="hidden" name="installed" value="{{ p.row['latest'] }}" />
                 {{ fkp.text("reason", "How you know", required=true, maxlength=500) }}
                 {{ fkp.button("Set by hand until the source reads something else") }}
@@ -85,7 +89,6 @@
   {{ fkp.empty("Nothing is behind", "Every device whose version could be compared runs its latest firmware. The Devices page lists the ones that could not be compared.", "See every device", "/devices") }}
   {% endif %}
 </section>
-<div data-runs-panel="decisions">
 {% if skipped %}
 <section class="panel">
   {{ fkp.panel_head("Skipped") }}
@@ -119,6 +122,8 @@
   </div>
 </section>
 {% endif %}
+</div>
+<div data-runs-panel="corrections">
 {% if by_hand %}
 <section class="panel">
   {{ fkp.panel_head("Set by hand") }}

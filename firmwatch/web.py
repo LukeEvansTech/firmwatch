@@ -64,6 +64,11 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
                 )
                 for p in all_products
                 if p.row["error"] or p.row["devices_error"]
+            ]
+            + [
+                ("bad", f"{p.row['name']} file fetch failed: {p.row['file_error']}")
+                for p in all_products
+                if nav == "products" and p.row["file_error"]
             ],
             "states": status.STATES,
         }
@@ -101,24 +106,41 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
         reads: str = Form(...),
         installed: str = Form(...),
         reason: str = Form(""),
+        instance: str = Form(""),
+        rev: str = Form(""),
+        displayed: str = Form(""),
     ):
         reason = reason.strip()
         if not reason or len(reason) > 500:
             return refused(request, "Say how you know the version.")
         if not installed.strip() or len(installed) > 60:
             return refused(request, "Say which version is installed.")
-        if db.one("SELECT 1 FROM products WHERE id = ?", product_id) is None:
-            return refused(request, STALE, 409)
-        db.run(
-            "INSERT OR REPLACE INTO corrections"
-            " (product_id, device, reads, installed, reason, saved) VALUES (?, ?, ?, ?, ?, ?)",
-            product_id,
-            device,
-            reads,
-            installed.strip(),
-            reason,
-            runs.now(),
-        )
+        # A retained form can outlast a check or another correction. Match both the
+        # source reading and the version displayed over it in the same write.
+        with db.tx() as c:
+            updated = c.execute(
+                "INSERT OR REPLACE INTO corrections"
+                " (product_id, device, reads, installed, reason, saved)"
+                " SELECT p.id, d.device, d.installed, p.latest, ?, ?"
+                " FROM products p JOIN devices d ON d.product_id = p.id"
+                " LEFT JOIN corrections old ON old.product_id = p.id"
+                " AND old.device = d.device AND old.reads = d.installed"
+                " WHERE p.id = ? AND p.instance = ? AND p.rev = ? AND p.latest = ?"
+                " AND d.device = ? AND d.installed = ? AND COALESCE(old.installed, d.installed) = ?",
+                (
+                    reason,
+                    runs.now(),
+                    product_id,
+                    instance,
+                    rev,
+                    installed,
+                    device,
+                    reads,
+                    displayed,
+                ),
+            )
+        if updated.rowcount != 1:
+            return refused(request, "The product or device reading changed. Reload Updates.", 409)
         return RedirectResponse("/", status_code=303)
 
     @app.post("/products/{product_id}/installed/undo", dependencies=writes)

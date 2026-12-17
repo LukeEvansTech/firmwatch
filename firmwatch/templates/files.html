@@ -55,7 +55,6 @@
 {% block main %}
 {{ fkp.page_head("Files", level=1) }}
 <p class="muted">Every version's file is kept until you delete it. Files are only stored here: nothing runs or flashes them. A deleted vendor file of the latest version is fetched again at the next check.</p>
-{% set editing = request.query_params.get("edit") == "1" %}
 <div data-runs-panel="files">
 {% if running and editing %}<p class="muted">The list stays in place while you choose a file. <a href="/files">Reload Files</a> after finishing your uploads to see the latest versions.</p>{% endif %}
 {% for p in products %}
@@ -75,7 +74,7 @@
     </dl>
   </div>
   {% if rows %}{{ listing(rows, p["name"], notes) }}{% endif %}
-  {% if running and not editing %}
+  {% if watching %}
   <p class="pad"><a href="/files?edit=1#p{{ p['id'] }}">Upload a file…</a></p>
   {% else %}
   <form class="pad" method="post" action="/products/{{ p['id'] }}/files" enctype="multipart/form-data">

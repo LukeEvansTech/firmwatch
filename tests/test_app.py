@@ -639,7 +639,7 @@ def test_a_version_set_by_hand_holds_only_while_the_source_reads_the_old_one(env
     client = TestClient(create_app(s, db), base_url=BASE)
     page = client.get("/").text
     assert "host-a" in page and "disk0" in page and "Already on 1.1" in page
-    form = {"device": "host-a disk0", "reads": "1.0", "installed": "1.1"}
+    form = dict(re.findall(r'type="hidden" name="(\w+)" value="([^"]*)"', page))
     assert client.post(f"/products/{pid}/installed", data=form | {"reason": ""}).status_code == 400
     client.post(f"/products/{pid}/installed", data=form | {"reason": "flashed live, log 12"})
     [d] = status.products(db)[0].devices
