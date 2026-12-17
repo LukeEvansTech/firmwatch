@@ -574,7 +574,13 @@ def test_a_skipped_version_is_not_behind_until_a_newer_one_comes(env, monkeypatc
     check(db, s)
     monkeypatch.setattr(sweep, "run", lambda *a, **k: None)
     client = TestClient(create_app(s, db), base_url=BASE)
-    form = {"device": "node-a", "version": "1.1"}
+
+    def shown(action):
+        page = client.get("/").text
+        markup = page.split(f'action="/products/{pid}/{action}"', 1)[1].split("</form>", 1)[0]
+        return dict(re.findall(r'type="hidden" name="([^"]+)" value="([^"]*)"', markup))
+
+    form = shown("skip")
     assert client.post(f"/products/{pid}/skip", data=form | {"reason": " "}).status_code == 400
     sent = client.post(
         f"/products/{pid}/skip",
@@ -589,12 +595,25 @@ def test_a_skipped_version_is_not_behind_until_a_newer_one_comes(env, monkeypatc
     ]
     assert "not worth an outage" in client.get("/").text
     assert "firmwatch_devices_behind 1" in client.get("/metrics").text
-    client.post(f"/products/{pid}/unskip", data=form, follow_redirects=False)
+    stale = client.post(f"/products/{pid}/skip", data=form | {"reason": "overwritten"})
+    assert stale.status_code == 409 and "not worth an outage" in client.get("/").text
+    undo = shown("unskip")
+    assert (
+        client.post(f"/products/{pid}/unskip", data=undo, follow_redirects=False).status_code == 303
+    )
     assert [d.state for d in status.products(db)[0].devices] == ["behind", "behind"]
     client.post(f"/products/{pid}/skip", data=form | {"reason": "later"})
+    assert client.post(f"/products/{pid}/unskip", data=undo).status_code == 409
+    assert status.products(db)[0].devices[0].skip == "later"
     state["latest"]["Board X BMC"] = "1.2"  # a skip covers one version only
     check(db, s)
+    assert client.post(f"/products/{pid}/skip", data=form | {"reason": "old"}).status_code == 409
     assert [d.state for d in status.products(db)[0].devices] == ["behind", "behind"]
+    old = shown("skip")
+    store.remove(db, pid, int(old["rev"]))
+    assert bmc(db) == pid
+    check(db, s)
+    assert client.post(f"/products/{pid}/skip", data=old | {"reason": "reused"}).status_code == 409
 
 
 def test_an_exporter_placeholder_is_not_an_installed_version(monkeypatch):

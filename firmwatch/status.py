@@ -47,6 +47,7 @@ class Device:
     name: str  # empty for a version typed on the product's form
     installed: str
     state: str
+    skip_instance: str = ""
     skip: str = ""  # why this device is not getting the latest version, when a person said so
     by_hand: str = ""  # why the installed version was set by hand over what the source reads
     reads: str = ""  # what the source reads, when the installed version was set by hand
@@ -100,9 +101,9 @@ def product(db: DB, row) -> Product:
         pairs = [("", row["installed"])] if row["installed"] else []
     stale = bool(row["query"] and row["devices_error"])  # these devices are the last good read
     skips = {
-        r["device"]: r["reason"]
+        r["device"]: r
         for r in db.all(
-            "SELECT device, reason FROM skips WHERE product_id = ? AND version = ?",
+            "SELECT device, reason, instance FROM skips WHERE product_id = ? AND version = ?",
             row["id"],
             row["latest"] or "",
         )
@@ -124,7 +125,8 @@ def product(db: DB, row) -> Product:
             d = Device(n, v, _device(row, v, stale))
             s = d.state
         if s == "behind" and n in skips:
-            d.state, d.skip = "skipped", skips[n]
+            d.state, d.skip = "skipped", skips[n]["reason"]
+            d.skip_instance = skips[n]["instance"]
         found.append(d)
     return Product(row, found)
 

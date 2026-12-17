@@ -89,6 +89,7 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             # announced but with no installed version to compare, so not in the table above
             new=[p for p in prods if p.new and not p.behind and p.state != "current"],
             skipped=status.skipped(prods),
+            iso=api.iso,
             by_hand=status.by_hand(prods),
         )
 
@@ -126,30 +127,29 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
         return RedirectResponse("/", status_code=303)
 
     @app.post("/products/{product_id}/skip", dependencies=writes)
+    @app.post("/products/{product_id}/unskip", dependencies=writes)
     def skip(
         request: Request,
         product_id: int,
         device: str = Form(""),
         version: str = Form(...),
         reason: str = Form(""),
+        instance: str = Form(""),
+        rev: int = Form(0),
+        first_seen_at: str = Form(""),
+        skip_instance: str = Form(""),
     ):
+        undo = request.url.path.endswith("/unskip")
         reason = reason.strip()
-        if not reason or len(reason) > 500:
+        if not undo and (not reason or len(reason) > 500):
             return refused(request, "Say why this version is skipped.")
-        if db.one("SELECT 1 FROM products WHERE id = ?", product_id) is None:
-            return refused(request, STALE, 409)
-        with db.tx() as c:
-            store.skip(c, product_id, device, version, reason, runs.now())
-        return RedirectResponse("/", status_code=303)
-
-    @app.post("/products/{product_id}/unskip", dependencies=writes)
-    def unskip(product_id: int, device: str = Form(""), version: str = Form(...)):
-        db.run(
-            "DELETE FROM skips WHERE product_id = ? AND device = ? AND version = ?",
-            product_id,
-            device,
-            version,
-        )
+        sent = Skip(device=device, version=version, reason=reason, first_seen_at=first_seen_at)
+        try:
+            _write_skip(
+                db, product_id, sent, product=(instance, rev), undo=skip_instance if undo else None
+            )
+        except api.Problem:
+            return refused(request, "The product, device or skip has changed. Reload Updates.", 409)
         return RedirectResponse("/", status_code=303)
 
     @app.get("/devices", response_class=HTMLResponse)
@@ -410,6 +410,47 @@ class Skip(BaseModel):
     reason: str
 
 
+def _write_skip(
+    db: DB,
+    product_id: int,
+    sent: Skip,
+    *,
+    product: tuple[str, int] | None = None,
+    undo: str | None = None,
+) -> None:
+    with db.tx() as c:
+        c.execute("BEGIN IMMEDIATE")
+        p = next((p for p in status.products(db) if p.row["id"] == product_id), None)
+        if p is None:
+            raise api.Problem(404, "No product has that number.")
+        if product is not None and product != (p.row["instance"], p.row["rev"]):
+            raise api.Problem(409, STALE)
+        api.check_seen(sent.version, p.row["latest"])
+        api.check_seen(sent.first_seen_at, api.iso(p.row["latest_since"]))
+        if undo is None:
+            if sent.device not in [d.name for d in p.behind]:
+                raise api.Problem(409, "This device no longer counts as behind. Reload it.")
+            store.skip(
+                c,
+                product_id,
+                sent.device,
+                sent.version,
+                sent.reason.strip(),
+                runs.now(),
+                replace=False,
+            )
+        else:
+            if not any(
+                d.name == sent.device and d.state == "skipped" and d.skip_instance == undo
+                for d in p.devices
+            ):
+                raise api.Problem(409, STALE)
+            c.execute(
+                "DELETE FROM skips WHERE product_id = ? AND device = ? AND version = ? AND instance = ?",
+                (product_id, sent.device, sent.version, undo),
+            )
+
+
 def phone(app: FastAPI, db: DB, s: Settings) -> None:
     """The JSON the phone app reads, from ``status`` like the pages, and its one write here, a
     skip. Sign-in is the gateway's, as for the pages."""
@@ -453,17 +494,7 @@ def phone(app: FastAPI, db: DB, s: Settings) -> None:
         reason = sent.reason.strip()
         if not reason or len(reason) > 500:
             raise api.Problem(400, "Say why this version is skipped.", field="reason")
-        with db.tx() as c:
-            c.execute("BEGIN IMMEDIATE")  # a check cannot move the version between read and write
-            p = next((p for p in status.products(db) if p.row["id"] == product_id), None)
-            if p is None:
-                raise api.Problem(404, "No product has that number.")
-            api.check_seen(sent.version, p.row["latest"])
-            # a later product may take a removed one's number, and its version and device too
-            api.check_seen(sent.first_seen_at, api.iso(p.row["latest_since"]))
-            if sent.device not in [d.name for d in p.behind]:
-                raise api.Problem(409, "This device no longer counts as behind. Reload it.")
-            store.skip(c, product_id, sent.device, sent.version, reason, runs.now())
+        _write_skip(db, product_id, sent)
         return product_json(product_id)
 
     @app.get("/api/v1/products/{product_id}")

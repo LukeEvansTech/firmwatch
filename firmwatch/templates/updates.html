@@ -47,6 +47,9 @@
               <form method="post" action="/products/{{ p.row['id'] }}/skip">
                 <input type="hidden" name="device" value="{{ d.name }}" />
                 <input type="hidden" name="version" value="{{ p.row['latest'] }}" />
+                <input type="hidden" name="rev" value="{{ p.row['rev'] }}" />
+                <input type="hidden" name="instance" value="{{ p.row['instance'] }}" />
+                <input type="hidden" name="first_seen_at" value="{{ iso(p.row['latest_since']) }}" />
                 {{ fkp.text("reason", "Why", required=true, maxlength=500) }}
                 {{ fkp.button("Skip this version") }}
               </form>
@@ -93,6 +96,10 @@
             <form method="post" action="/products/{{ p.row['id'] }}/unskip">
               <input type="hidden" name="device" value="{{ d.name }}" />
               <input type="hidden" name="version" value="{{ p.row['latest'] }}" />
+              <input type="hidden" name="rev" value="{{ p.row['rev'] }}" />
+              <input type="hidden" name="instance" value="{{ p.row['instance'] }}" />
+              <input type="hidden" name="first_seen_at" value="{{ iso(p.row['latest_since']) }}" />
+              <input type="hidden" name="skip_instance" value="{{ d.skip_instance }}" />
               {{ fkp.button("Count it as behind again") }}
             </form>
           </td>
