@@ -924,14 +924,15 @@ def test_the_mail_s_one_button_opens_the_updates_page_and_the_mail_records_nothi
     client = TestClient(create_app(s, db), base_url=BASE, follow_redirects=False)
 
     def sent_to(agent):
-        got = client.get(html.unescape(link), headers={"user-agent": agent})
-        return got.headers["location"]
+        return client.get(html.unescape(link), headers={"user-agent": agent}).headers["location"]
 
-    assert sent_to("iPhone") == "/"  # no phone on record: Safari cannot open the app's link
-    for version, to in (("0.2.0", "/"), ("0.3.0", "firmwatch://open?path=updates")):
+    mobile = "/?fk_open=updates"
+    assert sent_to("iPhone") == mobile
+    assert 'href="firmwatch://open?path=updates"' in client.get(mobile).text
+    for version in ("0.2.0", "0.3.0"):
         phone = {"user-agent": f"Firmwatch/{version} (9; iOS 27.2)"}
         assert client.get("/api/v1/status", headers=phone).status_code == 200
-        assert sent_to("iPhone") == to and sent_to("Macintosh") == "/"
+        assert sent_to("iPhone") == mobile and sent_to("Macintosh") == "/"
 
 
 def test_a_skip_link_in_a_mail_already_sent_records_once_and_undo_puts_it_back(env, monkeypatch):
