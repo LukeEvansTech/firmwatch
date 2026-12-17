@@ -3,6 +3,7 @@
 {% block title %}Updates{% endblock %}
 {% block main %}
 {{ fkp.page_head("Updates", level=1) }}
+<div data-runs-panel="new">
 {% if new %}
 <section class="panel">
   {{ fkp.panel_head("New, no installed version to compare") }}
@@ -24,9 +25,11 @@
   </div>
 </section>
 {% endif %}
-<section class="panel">
+</div>
+<section class="panel" data-runs-panel="behind">
   {{ fkp.panel_head("Behind, newest release first") }}
   {% if behind %}
+  {% if running %}<p class="pad muted">This table stays in place while you enter a reason. <a href="/">Reload Updates</a> after finishing your edits to see the latest readings.</p>{% endif %}
   <div class="scroll" tabindex="0" role="region" aria-label="Devices behind">
     <table>
       <thead>
@@ -77,6 +80,7 @@
   {{ fkp.empty("Nothing is behind", "Every device whose version could be compared runs its latest firmware. The Devices page lists the ones that could not be compared.", "See every device", "/devices") }}
   {% endif %}
 </section>
+<div data-runs-panel="decisions">
 {% if skipped %}
 <section class="panel">
   {{ fkp.panel_head("Skipped") }}
@@ -139,4 +143,5 @@
   </div>
 </section>
 {% endif %}
+</div>
 {% endblock %}

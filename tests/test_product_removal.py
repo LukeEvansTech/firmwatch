@@ -24,6 +24,31 @@ def test_confirmed_device_count_includes_a_manually_entered_version(tmp_path):
     assert store.confirmation(db, pid)["devices"] == 0
 
 
+def test_live_checks_update_status_and_results_but_leave_the_forms_alone(tmp_path, monkeypatch):
+    monkeypatch.setenv("FIRMWATCH_DATA", str(tmp_path))
+    monkeypatch.setenv("FIRMWATCH_PUBLIC_URL", BASE)
+    settings = config.load()
+    db = store.open_db(settings.common.db_path)
+    pid = bmc(db)
+    db.run("UPDATE products SET latest = '1.2' WHERE id = ?", pid)
+    db.run("INSERT INTO devices VALUES (?, 'router', '1.0')", pid)
+    client = TestClient(create_app(settings, db), base_url=BASE)
+    paths = ("/", "/products", "/devices", "/files")
+    with runs.only(db):
+        for path in paths:
+            page = client.get(path).text
+            assert f'data-runs-refresh="{path}"' in page
+            assert 'data-runs-panel="status"' in page and 'data-runs-panel="actions"' in page
+            assert 'http-equiv="refresh"' not in page
+        assert 'data-runs-panel="devices"' in client.get("/devices").text
+        assert f'data-runs-panel="files-{pid}"' in client.get("/files").text
+        assert "Reload Updates" in client.get("/").text
+        assert "data-runs-refresh" not in client.get(f"/products/{pid}/remove").text
+    for path in paths:
+        page = client.get(path).text
+        assert "data-runs-refresh" not in page and 'data-runs-panel="status"' in page
+
+
 def test_removing_a_product_needs_confirmation_of_the_same_record(tmp_path, monkeypatch):
     monkeypatch.setenv("FIRMWATCH_DATA", str(tmp_path))
     monkeypatch.setenv("FIRMWATCH_PUBLIC_URL", BASE)
@@ -32,6 +57,8 @@ def test_removing_a_product_needs_confirmation_of_the_same_record(tmp_path, monk
     pid = bmc(db)
     client = TestClient(create_app(s, db), base_url=BASE)
     path = f"/products/{pid}/remove"
+    for unknown in (2**63, -(2**63) - 1):
+        assert client.get(f"/products/{unknown}/remove").status_code == 404
     products = client.get("/products").text
     source = f"{path}?rev=1&instance=" + db.one("SELECT instance FROM products")["instance"]
     assert (

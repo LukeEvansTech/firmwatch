@@ -292,6 +292,8 @@ def _removal(c: sqlite3.Connection, product_id: int) -> dict:
     SQLite can reuse an ID with the same revision. A skip, correction or reading can also
     change without a new revision. Firmware files stay when the product goes.
     """
+    if not 0 < product_id < 2**63:
+        raise Stale()
     row = c.execute("SELECT * FROM products WHERE id = ?", (product_id,)).fetchone()
     if row is None:
         raise Stale()
