@@ -5,7 +5,7 @@
 {{ fkp.page_head("Devices", level=1) }}
 <div data-runs-panel="devices">
 {% for p in products %}
-<section class="panel">
+<section class="panel index">
   {% call fkp.panel_head(p.row["name"]) %}{{ fkp.badge(*states[p.state]) }}{% endcall %}
   <div class="pad">
     <dl class="facts">
