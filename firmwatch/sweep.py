@@ -31,6 +31,8 @@ ENV = Environment(
 )
 INSTALLED = "Installed versions"
 FILES = "Files"
+# Prometheus is ours and cheap to ask; the vendors are asked once a day.
+INSTALLED_SCHEDULE = "*/15 * * * *"
 # A check counts only when it read a latest version and none of its alerts failed: installed
 # versions alone are not a check of the vendors.
 DELIVERED = (
@@ -121,11 +123,38 @@ def _latest(db: DB, s: Settings, run_id: int, p) -> bool:
     return True
 
 
+def refresh_installed(db: DB, s: Settings) -> None:
+    """Read what every device runs, between checks: an update shows here within minutes, not at
+    the next daily check. No run is recorded and no vendor is asked. It takes no lock, so it can
+    never make a check that starts meanwhile stand down."""
+    _read_installed(db, s, db.all("SELECT * FROM products WHERE query != '' ORDER BY name"))
+
+
 def _installed(db: DB, s: Settings, run_id: int, rows) -> None:
-    """One query per product; a failed query keeps the devices last read."""
+    """The check's own read of the installed versions, recorded on its run."""
     if not rows:
         return
-    started, count, failed = time.monotonic(), 0, []
+    started = time.monotonic()
+    count, failed = _read_installed(db, s, rows)
+    error = f"not read for {', '.join(failed)}" if failed else None
+    if failed and len(failed) == len(rows):
+        runs.source(db, run_id, INSTALLED, error=error, seconds=time.monotonic() - started)
+    else:
+        runs.source(
+            db,
+            run_id,
+            INSTALLED,
+            count=count,
+            error=error,
+            seconds=time.monotonic() - started,
+            partial=bool(failed),
+        )
+
+
+def _read_installed(db: DB, s: Settings, rows) -> tuple[int, list[str]]:
+    """One query per product; a failed query keeps the devices last read. Returns how many
+    devices were read and the products whose query failed."""
+    count, failed = 0, []
     for p in rows:
         try:
             found = installed.read(
@@ -154,19 +183,7 @@ def _installed(db: DB, s: Settings, run_id: int, rows) -> None:
                     [(p["id"], d, v) for d, v in found.items()],
                 )
                 count += len(found)
-    error = f"not read for {', '.join(failed)}" if failed else None
-    if failed and len(failed) == len(rows):
-        runs.source(db, run_id, INSTALLED, error=error, seconds=time.monotonic() - started)
-    else:
-        runs.source(
-            db,
-            run_id,
-            INSTALLED,
-            count=count,
-            error=error,
-            seconds=time.monotonic() - started,
-            partial=bool(failed),
-        )
+    return count, failed
 
 
 def _files(db: DB, s: Settings, run_id: int) -> None:
