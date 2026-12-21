@@ -2,8 +2,11 @@
 
 # pylint: disable=redefined-outer-name  # pytest fixtures
 
-from fieldkit import runs
-from firmwatch import status, sweep, web
+import threading
+
+import pytest
+from fieldkit import net, runs
+from firmwatch import installed, status, sweep, web
 from firmwatch.web import create_app
 from test_app import bmc, env  # noqa: F401  # pylint: disable=unused-import
 
@@ -36,3 +39,65 @@ def test_the_app_schedules_the_check_and_the_installed_read(env, monkeypatch):  
     )
     create_app(s, db, start_scheduler=True)
     assert jobs == {"check": "0 6 * * *", "installed versions": "*/15 * * * *"}
+
+
+def test_two_reads_at_once_keep_the_later_answer(env, monkeypatch):  # noqa: F811
+    s, db, state = env
+    bmc(db)
+    state["latest"]["Board X BMC"], state["installed"]["fw_info"] = "1.1", {"node-a": "1.0"}
+    sweep.run(db, s)
+    asked, answer = threading.Event(), threading.Event()
+    replies = iter(["1.0", "1.1"])
+
+    def slow(*_a):
+        version = next(replies)  # what the device ran when it was asked
+        if version == "1.0":
+            asked.set()
+            answer.wait(10)
+        return {"node-a": version}
+
+    monkeypatch.setattr(sweep.installed, "read", slow)
+    first = threading.Thread(target=sweep.refresh_installed, args=(db, s))
+    second = threading.Thread(target=sweep.refresh_installed, args=(db, s))
+    first.start()
+    assert asked.wait(10)
+    second.start()
+    second.join(0.5)  # it waits for the first instead of being overwritten by it
+    assert second.is_alive()
+    answer.set()
+    first.join(10)
+    second.join(10)
+    assert status.products(db)[0].state == "current"
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_slow_read_never_lands_on_a_product_that_took_the_same_id(
+    env, monkeypatch, fails  # noqa: F811
+):
+    s, db, _ = env
+    old = bmc(db)
+
+    def replaced(*_a):
+        with db.tx() as c:
+            c.execute("DELETE FROM products WHERE id = ?", (old,))
+        assert bmc(db) == old
+        if fails:
+            raise ValueError("no answer")
+        return {"node-old": "1.0"}
+
+    monkeypatch.setattr(sweep.installed, "read", replaced)
+    sweep.refresh_installed(db, s)
+    [p] = status.products(db)
+    assert not p.devices and p.row["devices_error"] is None and p.row["devices_read"] is None
+
+
+def test_a_prometheus_failure_never_names_its_address(monkeypatch):
+    def refused(*_a, **_k):
+        e = net.RequestError("GET prometheus.example.test: HTTP 400")
+        e.status = 400
+        raise e
+
+    monkeypatch.setattr(installed.net, "request", refused)
+    with pytest.raises(ValueError) as told:
+        installed.read("http://prometheus.example.test:9090", "q", "node", "version")
+    assert sweep.reason(told.value) == "Prometheus could not be read (HTTP 400)"
