@@ -70,6 +70,21 @@ def test_two_reads_at_once_keep_the_later_answer(env, monkeypatch):  # noqa: F81
     assert status.products(db)[0].state == "current"
 
 
+def test_a_read_that_never_got_its_turn_is_a_failed_one(env, monkeypatch):  # noqa: F811
+    s, db, state = env
+    product = bmc(db)
+    state["latest"]["Board X BMC"], state["installed"]["fw_info"] = "1.0", {"node-a": "1.0"}
+    sweep.run(db, s)
+    assert status.products(db)[0].state == "current"
+    monkeypatch.setattr(sweep.installed, "DEADLINE", -30)  # do not wait
+    with runs.only(db, f"installed-{product}") as mine:
+        assert mine
+        sweep.refresh_installed(db, s)
+    assert (
+        status.products(db)[0].state != "current"
+    )  # never up to date on a reading it could not renew
+
+
 @pytest.mark.parametrize("fails", [False, True])
 def test_a_slow_read_never_lands_on_a_product_that_took_the_same_id(
     env, monkeypatch, fails  # noqa: F811

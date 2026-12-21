@@ -156,10 +156,11 @@ def _read_installed(db: DB, s: Settings, rows) -> tuple[int, list[str]]:
     devices were read and the products whose query failed."""
     count, failed = 0, []
     for p in rows:
-        # The query and its write are one step, so of two readers the later answer is kept. Per
-        # product: a Prometheus that hangs holds the other reader up for one query, not for all.
-        with runs.only(db, "installed", wait=90) as mine:
-            read = _read_product(db, s, p) if mine else None
+        # The query and its write are one step, so of two readers the later answer is kept. A lock
+        # per product, and a wait longer than a query may take: one that hangs holds the other
+        # reader up once, not for every product.
+        with runs.only(db, f"installed-{p['id']}", wait=installed.DEADLINE + 30) as mine:
+            read = _read_product(db, s, p, mine)
         if read is None:
             failed.append(p["name"])
         else:
@@ -167,11 +168,14 @@ def _read_installed(db: DB, s: Settings, rows) -> tuple[int, list[str]]:
     return count, failed
 
 
-def _read_product(db: DB, s: Settings, p) -> int | None:
-    """Read and record what one product's devices run; None when the query failed. ``instance``
-    is in each write because a removed product's id can be given to a new one."""
+def _read_product(db: DB, s: Settings, p, mine: bool) -> int | None:
+    """Read and record what one product's devices run; None when the query failed, or when
+    another reader still has the product (not ``mine``). ``instance`` is in each write because a
+    removed product's id can be given to a new one."""
     same = (p["id"], p["instance"], p["rev"])
     try:
+        if not mine:
+            raise ValueError("another read had not finished")
         found = installed.read(s.prometheus_url, p["query"], p["device_label"], p["version_label"])
     except Exception as e:  # pylint: disable=broad-exception-caught
         db.run(

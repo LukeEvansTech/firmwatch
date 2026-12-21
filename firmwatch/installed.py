@@ -10,6 +10,8 @@ from . import versions
 
 # What some exporters publish when they could not read the version.
 PLACEHOLDERS = {"undefined", "unknown", "n/a", "none", "null"}
+# Seconds one query may take, retry included.
+DEADLINE = 60
 
 
 def _series(prometheus_url: str, query: str) -> list[dict[str, str]]:
@@ -18,7 +20,9 @@ def _series(prometheus_url: str, query: str) -> list[dict[str, str]]:
         raise ValueError("no Prometheus address is set")
     url = f"{prometheus_url}/api/v1/query"
     try:
-        r = net.request("GET", url, params={"query": query}, retry=net.Retry(attempts=2))
+        r = net.request(
+            "GET", url, params={"query": query}, retry=net.Retry(attempts=2, deadline=DEADLINE)
+        )
     except net.RequestError as e:
         # its own text names the host, which is never shown
         why = f"HTTP {e.status}" if e.status else "no answer"
