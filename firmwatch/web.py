@@ -398,6 +398,12 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
 
     if start_scheduler:
         scheduler.start(s.schedule, s.common.timezone, lambda: sweep.run(db, s), "check")
+        scheduler.start(
+            sweep.INSTALLED_SCHEDULE,
+            s.common.timezone,
+            lambda: sweep.refresh_installed(db, s),
+            "installed versions",
+        )
         # An empty database has nothing to check: a catch-up would only log a failed run.
         has_products = db.one("SELECT 1 FROM products LIMIT 1") is not None
         if has_products and scheduler.missed(s.schedule, s.common.timezone, runs.last_started(db)):

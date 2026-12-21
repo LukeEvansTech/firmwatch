@@ -27,6 +27,9 @@ holds what the code does not say.
 
 - **The run is a "check"** (the command, the scheduler's job, the Runs page's words): the app
   checks versions. The button's path is the shared `/runs/now`.
+- **Installed versions are read every 15 minutes as well as by the check**
+  (`sweep.refresh_installed`). That read is not a run: it is not on the Runs page, alerts nobody
+  and never counts as a success, so the age of the last success still means the vendors were read.
 - **Products carry their own baseline** (`products.latest`, `products.alerted`) instead of the
   library's seen table. A product has one current version, compared by its scheme; a pulled
   release that comes back, and the first read after a source changes, must not alert, which a

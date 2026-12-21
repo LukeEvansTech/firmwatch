@@ -31,6 +31,8 @@ ENV = Environment(
 )
 INSTALLED = "Installed versions"
 FILES = "Files"
+# Prometheus is ours and cheap to ask; the vendors are asked once a day.
+INSTALLED_SCHEDULE = "*/15 * * * *"
 # A check counts only when it read a latest version and none of its alerts failed: installed
 # versions alone are not a check of the vendors.
 DELIVERED = (
@@ -121,39 +123,19 @@ def _latest(db: DB, s: Settings, run_id: int, p) -> bool:
     return True
 
 
+def refresh_installed(db: DB, s: Settings) -> None:
+    """Read what every device runs, between checks: an update shows here within minutes, not at
+    the next daily check. No run is recorded and no vendor is asked. It does not take the
+    check's lock, so it can never make a check that starts meanwhile stand down."""
+    _read_installed(db, s, db.all("SELECT * FROM products WHERE query != '' ORDER BY name"))
+
+
 def _installed(db: DB, s: Settings, run_id: int, rows) -> None:
-    """One query per product; a failed query keeps the devices last read."""
+    """The check's own read of the installed versions, recorded on its run."""
     if not rows:
         return
-    started, count, failed = time.monotonic(), 0, []
-    for p in rows:
-        try:
-            found = installed.read(
-                s.prometheus_url, p["query"], p["device_label"], p["version_label"]
-            )
-        except Exception as e:  # pylint: disable=broad-exception-caught
-            failed.append(p["name"])
-            db.run(
-                "UPDATE products SET devices_error = ? WHERE id = ? AND rev = ?",
-                reason(e),
-                p["id"],
-                p["rev"],
-            )
-            continue
-        with db.tx() as c:
-            c.execute("BEGIN IMMEDIATE")
-            still = c.execute(
-                "UPDATE products SET devices_read = ?, devices_error = NULL"
-                " WHERE id = ? AND rev = ?",
-                (runs.now(), p["id"], p["rev"]),
-            ).rowcount
-            if still:
-                c.execute("DELETE FROM devices WHERE product_id = ?", (p["id"],))
-                c.executemany(
-                    "INSERT INTO devices (product_id, device, installed) VALUES (?, ?, ?)",
-                    [(p["id"], d, v) for d, v in found.items()],
-                )
-                count += len(found)
+    started = time.monotonic()
+    count, failed = _read_installed(db, s, rows)
     error = f"not read for {', '.join(failed)}" if failed else None
     if failed and len(failed) == len(rows):
         runs.source(db, run_id, INSTALLED, error=error, seconds=time.monotonic() - started)
@@ -167,6 +149,56 @@ def _installed(db: DB, s: Settings, run_id: int, rows) -> None:
             seconds=time.monotonic() - started,
             partial=bool(failed),
         )
+
+
+def _read_installed(db: DB, s: Settings, rows) -> tuple[int, list[str]]:
+    """One query per product; a failed query keeps the devices last read. Returns how many
+    devices were read and the products whose query failed."""
+    count, failed = 0, []
+    for p in rows:
+        # The query and its write are one step, so of two readers the later answer is kept. A lock
+        # per product, and a wait longer than a query may take: one that hangs holds the other
+        # reader up once, not for every product.
+        with runs.only(db, f"installed-{p['id']}", wait=installed.DEADLINE + 30) as mine:
+            read = _read_product(db, s, p, mine)
+        if read is None:
+            failed.append(p["name"])
+        else:
+            count += read
+    return count, failed
+
+
+def _read_product(db: DB, s: Settings, p, mine: bool) -> int | None:
+    """Read and record what one product's devices run; None when the query failed, or when
+    another reader still has the product (not ``mine``). ``instance`` is in each write because a
+    removed product's id can be given to a new one."""
+    same = (p["id"], p["instance"], p["rev"])
+    try:
+        if not mine:
+            raise ValueError("another read had not finished")
+        found = installed.read(s.prometheus_url, p["query"], p["device_label"], p["version_label"])
+    except Exception as e:  # pylint: disable=broad-exception-caught
+        db.run(
+            "UPDATE products SET devices_error = ? WHERE id = ? AND instance = ? AND rev = ?",
+            reason(e),
+            *same,
+        )
+        return None
+    with db.tx() as c:
+        c.execute("BEGIN IMMEDIATE")
+        still = c.execute(
+            "UPDATE products SET devices_read = ?, devices_error = NULL"
+            " WHERE id = ? AND instance = ? AND rev = ?",
+            (runs.now(), *same),
+        ).rowcount
+        if not still:
+            return 0
+        c.execute("DELETE FROM devices WHERE product_id = ?", (p["id"],))
+        c.executemany(
+            "INSERT INTO devices (product_id, device, installed) VALUES (?, ?, ?)",
+            [(p["id"], d, v) for d, v in found.items()],
+        )
+    return len(found)
 
 
 def _files(db: DB, s: Settings, run_id: int) -> None:

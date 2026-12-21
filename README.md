@@ -18,6 +18,8 @@ Once a day, for each product:
    newest release as a `latest` label on the product's query.
 2. **Installed version**, from a Prometheus query returning one series per device (the fleet
    exporters already publish firmware as labels), or a version typed on the product's form.
+   Prometheus is read again every 15 minutes, so a device that was updated stops showing as
+   behind without waiting for the next check.
 3. **File**, kept for every version: fetched from the vendor when the product says where (an
    address with `{version}` in it, or a pattern picking the file's link off the vendor page),
    or uploaded by hand on the Files page when the vendor gates its downloads. Files are stored,
