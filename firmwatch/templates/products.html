@@ -27,11 +27,13 @@
 {% endmacro %}
 {% block main %}
 {{ fkp.page_head("Products", level=1) }}
+{% if rows %}{{ fkp.finder("watched", placeholder="Product") }}{% endif %}
 <section class="panel">
   {{ fkp.panel_head("Watched", rows | length, "product") }}
+<ul class="plain" id="watched">
 {% for p in rows %}
-{# the anchor a saved product returns to; the fold itself stays the panel's own child #}
-<span id="p{{ p['id'] }}"></span>
+{# the anchor a saved product returns to #}
+<li id="p{{ p['id'] }}" data-q="{{ p['name'] }} {{ readers[p['reader']] }}">
 {% call fkp.fold(p["name"], open=(opened == p["id"] | string), badge=readers[p["reader"]]) %}
   <form class="pad" method="post" action="/products/{{ p['id'] }}">
     <input type="hidden" name="rev" value="{{ p['rev'] }}" />
@@ -40,7 +42,9 @@
   </form>
   <div class="pad"><a href="{{ fk.href('/products/' ~ p['id'] ~ '/remove', rev=p['rev'], instance=p['instance']) }}">Remove {{ p["name"] }}…</a></div>
 {% endcall %}
+</li>
 {% endfor %}
+</ul>
 </section>
 <section class="panel">
 <span id="add"></span>

@@ -7,11 +7,11 @@
     <thead><tr>{% if named %}<th>Product</th>{% endif %}<th data-sort="words">Version</th><th>File</th><th>Release notes</th><th>Size</th><th>Kept</th><th>From</th><th>Delete</th></tr></thead>
     <tbody>
       {% for f in rows %}
-      <tr>
+      {% set n = notes.get((f["product_id"], f["version"])) %}
+      <tr data-q="{{ f['product'] }} {{ label }} {{ f['version'] }} {{ f['name'] }} {{ 'Uploaded' if f['origin'] == 'upload' else 'Vendor' }} {{ n.changes | map(attribute='change') | join(' ') if n }}">
         {% if named %}<td>{{ f["product"] }}</td>{% endif %}
         <td class="num" data-label="Version">{{ f["version"] }}</td>
         <td data-label="File"><a href="/files/{{ f['id'] }}/{{ f['name'] | urlencode }}" download>{{ f["name"] }}</a></td>
-        {% set n = notes.get((f["product_id"], f["version"])) %}
         <td data-label="Release notes">
           {% if not n %}<span class="muted">Not read yet</span>
           {% else %}
@@ -55,11 +55,12 @@
 {% block main %}
 {{ fkp.page_head("Files", level=1) }}
 <p class="muted">Every version's file is kept until you delete it. Files are only stored here: nothing runs or flashes them. A deleted vendor file of the latest version is fetched again at the next check.</p>
-<div data-runs-panel="files">
+{% if products or kept %}{{ fkp.finder("files", placeholder="Product, version, file or change") }}{% endif %}
+<div data-runs-panel="files" id="files">
 {% if running and editing %}<p class="muted">The list stays in place while you choose a file. <a href="/files">Reload Files</a> after finishing your uploads to see the latest versions.</p>{% endif %}
 {% for p in products %}
 {% set rows = kept.get(p["id"], []) %}
-<section class="panel" id="p{{ p['id'] }}">
+<section class="panel" id="p{{ p['id'] }}" data-find-group>
   {{ fkp.panel_head(p["name"]) }}
   <div class="pad">
     <dl class="facts">
@@ -74,6 +75,7 @@
     </dl>
   </div>
   {% if rows %}{{ listing(rows, p["name"], notes) }}{% endif %}
+  {% if not rows or (p["latest"] and p["latest"] not in rows | map(attribute="version")) %}<div class="item muted" data-q="{{ p['name'] }} {{ p['latest'] or '' }}">{{ "No file kept of " ~ p["latest"] ~ " yet" if rows else "No files kept yet" }}</div>{% endif %}
   {% if watching %}
   <p class="pad"><a href="/files?edit=1#p{{ p['id'] }}">Upload a file…</a></p>
   {% else %}
@@ -88,7 +90,7 @@
 </section>
 {% endfor %}
 {% if kept.get(None) %}
-<section class="panel">
+<section class="panel" data-find-group>
   {{ fkp.panel_head("Removed products") }}
   {{ listing(kept.get(None), "removed products", notes, true) }}
 </section>

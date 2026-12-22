@@ -3,9 +3,10 @@
 {% block title %}Updates{% endblock %}
 {% block main %}
 {{ fkp.page_head("Updates", level=1) }}
-<div data-runs-panel="new">
+{% if new or behind or skipped or by_hand or running %}{{ fkp.finder("new readings corrections", placeholder="Product, host, part or version") }}{% endif %}
+<div data-runs-panel="new" id="new">
 {% if new %}
-<section class="panel">
+<section class="panel" data-find-group>
   {{ fkp.panel_head("New, no installed version to compare") }}
   <div class="scroll" tabindex="0" role="region" aria-label="New releases with no installed version">
     <table>
@@ -27,8 +28,8 @@
 {% endif %}
 </div>
 {# Move a device from Behind to Skipped in one update, or keep both with a pending edit. #}
-<div data-runs-panel="readings">
-<section class="panel" id="behind">
+<div data-runs-panel="readings" id="readings">
+<section class="panel" id="behind" data-find-group>
   {{ fkp.panel_head("Behind, newest release first") }}
   {% if behind %}
   {% if running and editing %}<p class="pad muted">These readings stay in place while you enter a reason. <a href="/">Reload Updates</a> after finishing your edits to see the latest readings.</p>{% endif %}
@@ -39,7 +40,7 @@
       </thead>
       <tbody>
         {% for p in behind %}{% for d in p.behind %}
-        <tr>
+        <tr data-q="{{ [p.row['name'], d.host or 'Typed', d.part, d.installed, p.row['latest'], 'New' if p.new] | select | join(' ') }}">
           <td>{{ title(p.row) }}{% if p.new %} {{ fkp.badge("New", "ok") }}{% endif %}</td>
           <td data-label="Host">{{ d.host or "Typed" }}</td>
           <td data-label="Drive or part">{{ d.part }}</td>
@@ -90,14 +91,14 @@
   {% endif %}
 </section>
 {% if skipped %}
-<section class="panel">
+<section class="panel" data-find-group>
   {{ fkp.panel_head("Skipped") }}
   <div class="scroll" tabindex="0" role="region" aria-label="Skipped versions">
     <table>
       <thead><tr><th>Product</th><th>Host</th><th>Drive or part</th><th data-sort="words">Installed</th><th data-sort="words">Skipped</th><th>Why</th><th>Undo</th></tr></thead>
       <tbody>
         {% for p, d in skipped %}
-        <tr>
+        <tr data-q="{{ [p.row['name'], d.host or 'Typed', d.part, d.installed, p.row['latest'], d.skip] | select | join(' ') }}">
           <td>{{ title(p.row) }}</td>
           <td data-label="Host">{{ d.host or "Typed" }}</td>
           <td data-label="Drive or part">{{ d.part }}</td>
@@ -123,9 +124,9 @@
 </section>
 {% endif %}
 </div>
-<div data-runs-panel="corrections">
+<div data-runs-panel="corrections" id="corrections">
 {% if by_hand %}
-<section class="panel">
+<section class="panel" data-find-group>
   {{ fkp.panel_head("Set by hand") }}
   <p class="pad muted">Each holds only while its source still reads the old version; once the source catches up, it is ignored.</p>
   <div class="scroll" tabindex="0" role="region" aria-label="Versions set by hand">
@@ -133,7 +134,7 @@
       <thead><tr><th>Product</th><th>Host</th><th>Drive or part</th><th data-sort="words">Source reads</th><th data-sort="words">Set to</th><th>How known</th><th>Undo</th></tr></thead>
       <tbody>
         {% for p, d in by_hand %}
-        <tr>
+        <tr data-q="{{ [p.row['name'], d.host, d.part, d.reads, d.installed, d.by_hand] | select | join(' ') }}">
           <td>{{ title(p.row) }}</td>
           <td data-label="Host">{{ d.host }}</td>
           <td data-label="Drive or part">{{ d.part }}</td>

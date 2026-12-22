@@ -3,9 +3,10 @@
 {% block title %}Devices{% endblock %}
 {% block main %}
 {{ fkp.page_head("Devices", level=1) }}
-<div data-runs-panel="devices">
+{% if products %}{{ fkp.finder("devices", placeholder="Product, device, version or state") }}{% endif %}
+<div data-runs-panel="devices" id="devices">
 {% for p in products %}
-<section class="panel index">
+<section class="panel index" data-find-group>
   {% call fkp.panel_head(p.row["name"]) %}{{ fkp.badge(*states[p.state]) }}{% endcall %}
   <div class="pad">
     <dl class="facts">
@@ -29,7 +30,7 @@
       <thead><tr><th>Device</th><th data-sort="words">Installed</th><th>State</th></tr></thead>
       <tbody>
         {% for d in p.devices %}
-        <tr>
+        <tr data-q="{{ [p.row['name'], p.row['latest'], d.name or 'Typed', d.installed, states[d.state][0], d.skip, d.reads, d.by_hand] | select | join(' ') }}">
           <td>{% if d.name %}{{ d.name }}{% else %}<a href="/products?open={{ p.row['id'] }}#p{{ p.row['id'] }}">Typed on the product's form</a>{% endif %}</td>
           <td class="num" data-label="Installed">{{ d.installed }}</td>
           <td data-label="State">{{ fkp.badge(*states[d.state]) }}{% if d.skip %} {{ d.skip }}{% endif %}{% if d.by_hand %} Set by hand (source reads {{ d.reads }}): {{ d.by_hand }}{% endif %}</td>
@@ -38,6 +39,8 @@
       </tbody>
     </table>
   </div>
+  {% else %}
+  <div class="item muted" data-q="{{ [p.row['name'], p.row['latest'], states[p.state][0]] | select | join(' ') }}">No installed version read</div>
   {% endif %}
 </section>
 {% else %}

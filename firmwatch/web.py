@@ -12,7 +12,7 @@ from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from fieldkit import api, design, guard, mail, metrics, pages, runs, scheduler
+from fieldkit import api, design, find, guard, mail, metrics, pages, runs, scheduler
 from fieldkit.db import DB
 from pydantic import BaseModel
 
@@ -446,6 +446,25 @@ def _product(p: status.Product) -> dict:
     }
 
 
+def _found(q: str, p: status.Product) -> bool:
+    """Whether the phone's search finds a product: by its own words, or by those with one device's,
+    which is what a row of the Devices page is searched by."""
+    own = (p.row["name"], p.row["latest"])
+    return find.matches(q, *own, status.STATES[p.state][0]) or any(
+        find.matches(
+            q,
+            *own,
+            d.name or "Typed",
+            d.installed,
+            status.STATES[d.state][0],
+            d.reads,
+            d.skip,
+            d.by_hand,
+        )
+        for d in p.devices
+    )
+
+
 class Skip(BaseModel):
     """What the phone sends to skip a version: what it showed, and why."""
 
@@ -526,9 +545,9 @@ def phone(app: FastAPI, db: DB, s: Settings) -> None:
         }
 
     @app.get("/api/v1/products")
-    def products_json(request: Request) -> dict:
+    def products_json(request: Request, q: str = "") -> dict:
         n = api.page_number(request)
-        prods = status.products(db)
+        prods = [p for p in status.products(db) if _found(q, p)]
         shown = prods[(n - 1) * api.PER_PAGE : n * api.PER_PAGE]
         return api.paged([_product(p) for p in shown], n, len(prods))
 
