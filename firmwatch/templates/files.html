@@ -4,7 +4,7 @@
 {% macro listing(rows, label, notes, named=false) %}
 <div class="scroll" tabindex="0" role="region" aria-label="Files kept for {{ label }}">
   <table>
-    <thead><tr>{% if named %}<th>Product</th>{% endif %}<th>Version</th><th>File</th><th>Release notes</th><th>Size</th><th>Kept</th><th>From</th><th>Delete</th></tr></thead>
+    <thead><tr>{% if named %}<th>Product</th>{% endif %}<th data-sort="words">Version</th><th>File</th><th>Release notes</th><th>Size</th><th>Kept</th><th>From</th><th>Delete</th></tr></thead>
     <tbody>
       {% for f in rows %}
       <tr>
@@ -37,7 +37,7 @@
           {% endif %}
         </td>
         <td class="num" data-label="Size">{{ "%.1f MB" | format(f["size"] / 1048576) }}</td>
-        <td data-label="Kept">{{ f["saved"] | ago }}</td>
+        <td data-label="Kept">{{ fkp.when(f["saved"], relative=true) }}</td>
         <td data-label="From">{{ "Uploaded" if f["origin"] == "upload" else "Vendor" }}</td>
         <td data-label="Delete">
           {% call fkp.fold("Delete…") %}

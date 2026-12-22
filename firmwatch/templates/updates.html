@@ -9,7 +9,7 @@
   {{ fkp.panel_head("New, no installed version to compare") }}
   <div class="scroll" tabindex="0" role="region" aria-label="New releases with no installed version">
     <table>
-      <thead><tr><th>Product</th><th>Latest</th><th>First seen</th><th>Why not compared</th><th>Source</th></tr></thead>
+      <thead><tr><th>Product</th><th data-sort="words">Latest</th><th>First seen</th><th>Why not compared</th><th>Source</th></tr></thead>
       <tbody>
         {% for p in new %}
         <tr>
@@ -35,7 +35,7 @@
   <div class="scroll" tabindex="0" role="region" aria-label="Devices behind">
     <table>
       <thead>
-        <tr><th>Product</th><th>Host</th><th>Drive or part</th><th>Installed</th><th>Latest</th><th>First seen</th><th>Source</th><th>Act</th></tr>
+        <tr><th>Product</th><th>Host</th><th>Drive or part</th><th data-sort="words">Installed</th><th data-sort="words">Latest</th><th>First seen</th><th>Source</th><th>Act</th></tr>
       </thead>
       <tbody>
         {% for p in behind %}{% for d in p.behind %}
@@ -94,7 +94,7 @@
   {{ fkp.panel_head("Skipped") }}
   <div class="scroll" tabindex="0" role="region" aria-label="Skipped versions">
     <table>
-      <thead><tr><th>Product</th><th>Host</th><th>Drive or part</th><th>Installed</th><th>Skipped</th><th>Why</th><th>Undo</th></tr></thead>
+      <thead><tr><th>Product</th><th>Host</th><th>Drive or part</th><th data-sort="words">Installed</th><th data-sort="words">Skipped</th><th>Why</th><th>Undo</th></tr></thead>
       <tbody>
         {% for p, d in skipped %}
         <tr>
@@ -130,7 +130,7 @@
   <p class="pad muted">Each holds only while its source still reads the old version; once the source catches up, it is ignored.</p>
   <div class="scroll" tabindex="0" role="region" aria-label="Versions set by hand">
     <table>
-      <thead><tr><th>Product</th><th>Host</th><th>Drive or part</th><th>Source reads</th><th>Set to</th><th>How known</th><th>Undo</th></tr></thead>
+      <thead><tr><th>Product</th><th>Host</th><th>Drive or part</th><th data-sort="words">Source reads</th><th data-sort="words">Set to</th><th>How known</th><th>Undo</th></tr></thead>
       <tbody>
         {% for p, d in by_hand %}
         <tr>
