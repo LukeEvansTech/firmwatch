@@ -26,7 +26,7 @@
   {% if p.devices %}
   <div class="scroll" tabindex="0" role="region" aria-label="Devices running {{ p.row['name'] }}">
     <table>
-      <thead><tr><th>Device</th><th>Installed</th><th>State</th></tr></thead>
+      <thead><tr><th>Device</th><th data-sort="words">Installed</th><th>State</th></tr></thead>
       <tbody>
         {% for d in p.devices %}
         <tr>
