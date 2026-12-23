@@ -528,6 +528,7 @@ def phone(app: FastAPI, db: DB, s: Settings) -> None:
         items=ITEMS,  # a run counts versions, devices, files and notes together
         noun="check",
         doing="Checking",
+        common=s.common,  # a crash the phone app reports is told
     )
 
     @app.get("/api/v1/updates")

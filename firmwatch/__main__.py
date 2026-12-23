@@ -12,11 +12,10 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-import logging
 import os
 import sys
 
-from fieldkit import push
+from fieldkit import logs, push
 
 from . import config, status, sweep
 from .db import FIELDS, Refused, add, open_db
@@ -31,7 +30,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("devices").add_argument("product", nargs="?")
     sub.add_parser("push-test")
     a = ap.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    logs.setup()
     s = config.load()
     db = open_db(s.common.db_path)
 
@@ -41,7 +40,8 @@ def main(argv: list[str] | None = None) -> int:
         from .web import create_app  # pylint: disable=import-outside-toplevel
 
         app = create_app(s, db, start_scheduler=True)
-        uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8080")))  # nosec B104
+        port = int(os.environ.get("PORT", "8080"))
+        uvicorn.run(app, host="0.0.0.0", port=port, log_config=None)  # nosec B104
         return 0
     if a.cmd == "push-test":
         print(push.report(push.test(db, s.common)))
