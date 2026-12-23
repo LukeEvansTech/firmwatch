@@ -33,7 +33,7 @@ fastapi==0.165.1
     # via
     #   -r requirements.in
     #   fieldkit
-fieldkit @ git+https://github.com/LukeEvansTech/fieldkit@d3a9830ed1f62434e52e4e152ee8b61540970f7c
+fieldkit @ git+https://github.com/LukeEvansTech/fieldkit@66a1d5a30c873a5a078349527cc58543c708508e
     # via -r requirements.in
 h11==0.16.0
     # via
