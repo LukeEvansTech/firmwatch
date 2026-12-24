@@ -10,16 +10,35 @@ from __future__ import annotations
 import html
 import json
 import re
+import threading
+import urllib.error
 
 from fieldkit import net
 
 from . import versions
 
+_BARE = threading.Lock()  # one fetch at a time changes the agent
 LIMIT = 4_000_000  # vendor pages are 20 to 150 KB; anything far bigger is not the page
 
 
 def fetch(url: str) -> str:
-    return net.get_public(url, limit=LIMIT).decode("utf-8", "replace")
+    """The page, asked a second time under the app's bare name when the vendor refuses the
+    first. Akamai's sites disagree: Brother refuses an agent that names GitHub, Supermicro and
+    Intel refuse one that does not."""
+    try:
+        return net.get_public(url, limit=LIMIT).decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        if e.code != 403:
+            raise
+    # shortcut: the agent is fieldkit's process global, so a fetch on another thread may send
+    # the bare name first and be refused once; give get_public an agent of its own if that bites
+    with _BARE:
+        full = net.agent()
+        net.set_agent(full.split(" ")[0])
+        try:
+            return net.get_public(url, limit=LIMIT).decode("utf-8", "replace")
+        finally:
+            net.set_agent(full)
 
 
 def page_text(raw: str) -> str:

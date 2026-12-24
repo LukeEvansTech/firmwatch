@@ -29,6 +29,7 @@ def load() -> Settings:
         hosts=hosts or frozenset(),
         prometheus_url=env_str("FIRMWATCH_PROMETHEUS_URL").rstrip("/"),
     )
-    # Vendors see who is asking. No address: Akamai refuses an agent that carries a link.
-    net.set_agent(f"firmwatch/{common.version}")
+    # Vendors see who is asking: name the app and where its code is (``sources.fetch`` has a
+    # second form for a vendor that refuses this one).
+    net.set_agent(f"firmwatch/{common.version} (+https://github.com/LukeEvansTech/firmwatch)")
     return s
