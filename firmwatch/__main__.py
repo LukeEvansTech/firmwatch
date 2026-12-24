@@ -15,7 +15,7 @@ import json
 import os
 import sys
 
-from fieldkit import logs, push
+from fieldkit import logs, push, runs
 
 from . import config, status, sweep
 from .db import FIELDS, Refused, add, open_db
@@ -76,7 +76,11 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if bad else 0
     run_id = sweep.run(db, s, trigger="cli", notify_on=not a.no_notify)
     row = db.one("SELECT status, alerts FROM runs WHERE id = ?", run_id)
-    if row is None or row["status"] not in ("success", "partial"):
+    if row is None:
+        print("another check is running", file=sys.stderr)
+        return 1
+    print("\n".join([f"Check {row['status']}", *runs.coverage(db, run_id, sweep.ITEMS)]))
+    if row["status"] not in ("success", "partial"):
         return 1
     return 1 if row["alerts"].startswith("failed") else 0
 
