@@ -335,7 +335,10 @@ def change(db: DB, product_id: int, rev: int, sent: dict, instance: str | None =
         check(merged)
         sets = ", ".join(f"{f} = ?" for f in changed)
         # A new source or query is a new start: its old reading no longer describes it.
-        if {"reader", "url", "component", "pattern"} & set(changed):
+        source = {"reader", "url", "component", "pattern"}
+        if merged["reader"] == "prometheus":  # it reads the latest version from the query as well
+            source.add("query")
+        if source & set(changed):
             sets += ", latest = NULL, latest_since = NULL, checked = NULL, error = NULL"
             sets += ", alerted = NULL, new_at = NULL"
         if {"query", "device_label", "version_label"} & set(changed):

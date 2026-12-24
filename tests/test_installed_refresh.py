@@ -6,9 +6,10 @@ import threading
 
 import pytest
 from fieldkit import net, runs
+from firmwatch import db as store
 from firmwatch import installed, status, sweep, web
 from firmwatch.web import create_app
-from test_app import bmc, env  # noqa: F401  # pylint: disable=unused-import
+from test_app import bmc, env, product  # noqa: F401  # pylint: disable=unused-import
 
 
 def test_an_update_shows_before_the_next_check_and_records_no_run(env):  # noqa: F811
@@ -116,3 +117,28 @@ def test_a_prometheus_failure_never_names_its_address(monkeypatch):
     with pytest.raises(ValueError) as told:
         installed.read("http://prometheus.example.test:9090", "q", "node", "version")
     assert sweep.reason(told.value) == "Prometheus could not be read (HTTP 400)"
+
+
+def test_a_new_query_for_the_prometheus_reader_is_a_baseline(env, monkeypatch):  # noqa: F811
+    s, db, state = env
+    pid = store.add(
+        db,
+        product(
+            name="Fan controllers",
+            reader="prometheus",
+            query="fans",
+            device_label="node",
+            version_label="version",
+        ),
+    )
+    latest = {"fans": "1.0", "pumps": "9.0"}
+    monkeypatch.setattr(sweep.installed, "latest", lambda _url, query, _scheme: latest[query])
+    state["installed"] = {"fans": {"node-a": "1.0"}, "pumps": {"node-a": "8.0"}}
+    sweep.run(db, s)
+    store.change(db, pid, 1, {"query": "pumps"})
+    assert db.one("SELECT latest FROM products")["latest"] is None
+    sweep.run(db, s)
+    assert state["pushed"] == []
+    latest["pumps"] = "9.1"
+    sweep.run(db, s)
+    assert state["pushed"] == ["New firmware: Fan controllers"]
