@@ -118,6 +118,11 @@ def save(  # pylint: disable=too-many-arguments,too-many-positional-arguments
                 " saved) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (p["id"], p["name"], version, name, size, digest.hexdigest(), origin, runs.now()),
             ).lastrowid
+            # the file that could not be fetched is here now, and no check asks for it again
+            c.execute(
+                "UPDATE products SET file_error = NULL WHERE id = ? AND latest = ?",
+                (p["id"], version),
+            )
             (folder / str(file_id)).mkdir()
             os.replace(tmp, folder / str(file_id) / name)  # recorded only once it is in place
         return file_id
