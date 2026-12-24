@@ -47,6 +47,79 @@ FIELDS = (
     "update_url",
 )
 
+SCHEME_LABELS = {
+    "dotted": "Dotted numbers (7.25.2)",
+    "lettered": "Dotted with a letter (2.8a)",
+    "prefixed": "Letters then a number (E2010650)",
+    "hotfix": "Dotted with a hotfix (26.7.6_3)",
+    "release": "Dotted with a dev build, beta or RC (27.0.0-RC.1, 3.3.8.dev7)",
+}
+# The product form, as the Products page and the phone draw it: name, kind, label, help, choices.
+FORM: tuple[tuple[str, str, str, str, dict[str, str]], ...] = (
+    ("name", "text", "Name", "", {}),
+    ("reader", "choice", "How the latest version is read", "", READERS),
+    (
+        "url",
+        "url",
+        "Vendor page",
+        "The page or feed the version is read from, and the link in alerts.",
+        {},
+    ),
+    (
+        "component",
+        "choice",
+        "Component",
+        "Supermicro pages only.",
+        {"": "None", "bios": "BIOS", "bmc": "BMC"},
+    ),
+    (
+        "pattern",
+        "text",
+        "Pattern",
+        "For a page searched with a pattern: a regular expression matching the version, such as"
+        " VDV1\\d{4}. For the NVIDIA downloader: the card's part number, such as MCX631102AN-ADAT.",
+        {},
+    ),
+    ("scheme", "choice", "Version scheme", "", SCHEME_LABELS),
+    (
+        "file",
+        "text",
+        "File",
+        "Where each version's file is fetched from: an address with {version} in it, or a regular"
+        " expression matching the file's link on the vendor page ({version} stands for the version)."
+        " For Supermicro, match its filename instead, for example BMC_.*{version}. Leave empty to"
+        " upload files by hand, and for NVIDIA, whose downloader gives the file.",
+        {},
+    ),
+    (
+        "notes_url",
+        "text",
+        "Release notes page",
+        "Where the vendor says what changed, read for each kept version's release notes: an address"
+        " with {version} in it for a page per version, or one page listing every version. Leave"
+        " empty to read only the vendor page and the files.",
+        {},
+    ),
+    (
+        "update_url",
+        "url",
+        "Where you update it",
+        "The device's own page, or wherever you install its firmware. The product's name on Updates"
+        " links there.",
+        {},
+    ),
+    (
+        "query",
+        "long",
+        "Installed versions query",
+        "A Prometheus query returning one series per device. Leave empty to type the version below.",
+        {},
+    ),
+    ("device_label", "text", "Label naming the device", "", {}),
+    ("version_label", "text", "Label holding the version", "", {}),
+    ("installed", "text", "Installed version", "Used when there is no query.", {}),
+)
+
 SCHEMA = runs.SCHEMA + llm_cache.SCHEMA + """
 CREATE TABLE IF NOT EXISTS products (
     id INTEGER PRIMARY KEY,
@@ -243,14 +316,15 @@ def add(db: DB, p: dict) -> int:
         raise Refused("A product with that name already exists.") from e
 
 
-def change(db: DB, product_id: int, rev: int, sent: dict) -> None:
-    """Write the fields that differ from what the form was drawn with, if ``rev`` still holds."""
+def change(db: DB, product_id: int, rev: int, sent: dict, instance: str | None = None) -> None:
+    """Write the fields that differ from what the form was drawn with, if ``rev`` still holds (and
+    ``instance``, when given: a removed product's number can be given to a new one)."""
     with db.tx() as c:
         c.execute("BEGIN IMMEDIATE")  # read, compare and write as one step
         row = c.execute(
             "SELECT * FROM products WHERE id = ? AND rev = ?", (product_id, rev)
         ).fetchone()
-        if row is None:
+        if row is None or instance not in (None, row["instance"]):
             raise Stale()
         stored = {f: row[f] for f in FIELDS}
         # A browser sends a textarea's line breaks as CRLF: the same text is not a change.

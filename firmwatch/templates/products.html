@@ -1,29 +1,13 @@
 {% extends "base.html" %}
 {% block title %}Products{% endblock %}
-{% macro fields(p, readers, schemes, key) %}
+{% macro fields(p, form, key) %}
 {# This form is on the page once per product, so every field's ID carries the form's key. #}
-{{ fkp.text("name", "Name", p["name"], required=true, maxlength=120, id=key ~ "-name") }}
-{{ fkp.select("reader", "How the latest version is read", readers.items() | list, p["reader"], id=key ~ "-reader") }}
-{{ fkp.text("url", "Vendor page", p["url"], type="url", id=key ~ "-url",
-  help="The page or feed the version is read from, and the link in alerts.") }}
-{{ fkp.select("component", "Component", [("", "None"), ("bios", "BIOS"), ("bmc", "BMC")], p["component"],
-  id=key ~ "-component", help="Supermicro pages only.") }}
-{{ fkp.text("pattern", "Pattern", p["pattern"], id=key ~ "-pattern",
-  help="For a page searched with a pattern: a regular expression matching the version, such as VDV1\\d{4}. For the NVIDIA downloader: the card's part number, such as MCX631102AN-ADAT.") }}
-{% set names = {"dotted": "Dotted numbers (7.25.2)", "lettered": "Dotted with a letter (2.8a)", "prefixed": "Letters then a number (E2010650)", "hotfix": "Dotted with a hotfix (26.7.6_3)", "release": "Dotted with a dev build, beta or RC (27.0.0-RC.1, 3.3.8.dev7)"} %}
-{% set choices = [] %}{% for s in schemes %}{% set _ = choices.append((s, names[s])) %}{% endfor %}
-{{ fkp.select("scheme", "Version scheme", choices, p["scheme"], id=key ~ "-scheme") }}
-{{ fkp.text("file", "File", p["file"], id=key ~ "-file",
-  help="Where each version's file is fetched from: an address with {version} in it, or a regular expression matching the file's link on the vendor page ({version} stands for the version). For Supermicro, match its filename instead, for example BMC_.*{version}. Leave empty to upload files by hand, and for NVIDIA, whose downloader gives the file.") }}
-{{ fkp.text("notes_url", "Release notes page", p["notes_url"], id=key ~ "-notes_url",
-  help="Where the vendor says what changed, read for each kept version's release notes: an address with {version} in it for a page per version, or one page listing every version. Leave empty to read only the vendor page and the files.") }}
-{{ fkp.text("update_url", "Where you update it", p["update_url"], type="url", id=key ~ "-update_url",
-  help="The device's own page, or wherever you install its firmware. The product's name on Updates links there.") }}
-{{ fkp.textarea("query", "Installed versions query", p["query"], rows=2, id=key ~ "-query",
-  help="A Prometheus query returning one series per device. Leave empty to type the version below.") }}
-{{ fkp.text("device_label", "Label naming the device", p["device_label"], id=key ~ "-device_label") }}
-{{ fkp.text("version_label", "Label holding the version", p["version_label"], id=key ~ "-version_label") }}
-{{ fkp.text("installed", "Installed version", p["installed"], id=key ~ "-installed", help="Used when there is no query.") }}
+{% for name, kind, label, help, choices in form %}
+{% if kind == "choice" %}{{ fkp.select(name, label, choices.items() | list, p[name], id=key ~ "-" ~ name, help=help) }}
+{% elif kind == "long" %}{{ fkp.textarea(name, label, p[name], rows=2, id=key ~ "-" ~ name, help=help) }}
+{% else %}{{ fkp.text(name, label, p[name], type="url" if kind == "url" else "text", required=name == "name", maxlength=120 if name == "name" else none, id=key ~ "-" ~ name, help=help) }}
+{% endif %}
+{% endfor %}
 {% endmacro %}
 {% block main %}
 {{ fkp.page_head("Products", level=1) }}
@@ -37,7 +21,7 @@
 {% call fkp.fold(p["name"], open=(opened == p["id"] | string), badge=readers[p["reader"]]) %}
   <form class="pad" method="post" action="/products/{{ p['id'] }}">
     <input type="hidden" name="rev" value="{{ p['rev'] }}" />
-    {{ fields(p, readers, schemes, "p" ~ p["id"]) }}
+    {{ fields(p, form, "p" ~ p["id"]) }}
     <div class="row">{{ fkp.button("Apply") }}</div>
   </form>
   <div class="pad"><a href="{{ fk.href('/products/' ~ p['id'] ~ '/remove', rev=p['rev'], instance=p['instance']) }}">Remove {{ p["name"] }}…</a></div>
@@ -50,7 +34,7 @@
 <span id="add"></span>
 {% call fkp.fold("Add a product", open=(opened == "add")) %}
   <form class="pad" method="post" action="/products">
-    {{ fields({"name": "", "reader": "none", "url": "", "component": "", "pattern": "", "scheme": "dotted", "query": "", "device_label": "", "version_label": "", "installed": "", "file": "", "notes_url": "", "update_url": ""}, readers, schemes, "new") }}
+    {{ fields({"name": "", "reader": "none", "url": "", "component": "", "pattern": "", "scheme": "dotted", "query": "", "device_label": "", "version_label": "", "installed": "", "file": "", "notes_url": "", "update_url": ""}, form, "new") }}
     <div class="row">{{ fkp.button("Add product") }}</div>
   </form>
 {% endcall %}

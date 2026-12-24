@@ -46,7 +46,8 @@ by the self-hosted model from the vendor page, the product's release notes page 
 The iPhone app reads the same standing as JSON under `/api/v1` (`updates`, `products`, `products/{id}/files`
 for a product's release notes and kept files, `status`, `runs`). It can do what the Updates
 page can (skip a version on one device with a reason, set a device to the latest version by hand,
-and undo either), start a check, and add or remove itself for alerts
+and undo either), start a check, change a product with
+the Products page's form (`products/{id}/form`), and add or remove itself for alerts
 (`/api/v1/devices/{token}`). It has no sign-in of its own, so it must sit behind
 the same gateway as the pages.
 
