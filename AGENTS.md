@@ -11,9 +11,9 @@ holds what the code does not say.
   `status.py`, the one place pages, alerts and metrics read it from; a skipped release
   (`skips`, one device and one version, with a reason) counts as neither behind nor current. A version set by hand
   (`corrections`) replaces a device's reading only while the source still reads the value it was
-  set against, so a lagging source (vSphere after a live flash) cannot hide a later change. Products and their form
-  writes: `db.py`. Pages: `web.py` and `templates/`. The iPhone app's JSON: `web.phone`
-  (`/api/v1`, from `status` like the pages, whose writes are the Updates page's, "Check now" and fieldkit's device registration; shapes and errors are fieldkit's `api`). The scheduler, storage helpers, mail,
+  set against, so a lagging source (vSphere after a live flash) cannot hide a later change. Products, their form
+  (`FORM`, drawn by the Products page and the phone) and its writes: `db.py`. Pages: `web.py` and `templates/`. The iPhone app's JSON: `web.phone`
+  (`/api/v1`, from `status` like the pages, whose writes are the Updates page's, the product form, "Check now" and fieldkit's device registration; shapes and errors are fieldkit's `api`). The scheduler, storage helpers, mail,
   alerts, guard and metrics come from `fieldkit`, and so do the page shell, the form and badge
   macros, the Runs and Notifications pages and the 404 page (`pages`); change them there, not here.
 - Deployed on the talos-cluster (`kubernetes/apps/custom/firmwatch`), which alerts on

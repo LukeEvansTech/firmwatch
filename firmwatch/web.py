@@ -19,7 +19,7 @@ from fieldkit.db import DB
 from pydantic import BaseModel
 
 from . import db as store
-from . import files, notes, status, sweep, versions
+from . import files, notes, status, sweep
 from .config import Settings
 
 HERE = Path(__file__).parent
@@ -167,7 +167,7 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             "products",
             rows=db.all("SELECT * FROM products ORDER BY name"),
             readers=store.READERS,
-            schemes=list(versions.SCHEMES),
+            form=store.FORM,
             opened=request.query_params.get("open", ""),  # the product a form just went back to
         )
 
@@ -557,6 +557,36 @@ class ByHandUndo(BaseModel):
     seen: str
 
 
+def _form(row) -> dict:
+    """The Products page's form for one product, for the phone to draw."""
+    kinds = {"url": "text"}
+    return {
+        "title": row["name"],
+        "submit_label": "Apply",
+        "seen": f"{row['instance']}:{row['rev']}",
+        "groups": [
+            {
+                "fields": [
+                    {
+                        "name": name,
+                        "kind": kinds.get(kind, kind),
+                        "label": label,
+                        "help": words or None,
+                        "value": row[name],
+                        "required": name in ("name", "reader", "scheme"),
+                        "choices": [
+                            {"value": v, "label": text}
+                            for v, text in choices.items()
+                            if v  # the phone offers None itself
+                        ],
+                    }
+                    for name, kind, label, words, choices in store.FORM
+                ]
+            }
+        ],
+    }
+
+
 def _reason(text: str, missing: str) -> str:
     text = text.strip()
     if not text or len(text) > 500:
@@ -651,6 +681,34 @@ def phone(app: FastAPI, db: DB, s: Settings, start: Callable[[str], bool | str])
             ).rowcount
         if not gone:
             raise api.Problem(409, "This device's version is no longer set by hand. Reload it.")
+        return product_json(product_id)
+
+    @app.get("/api/v1/products/{product_id}/form")
+    def form_json(product_id: int) -> dict:
+        """The product's own form, as the Products page has it."""
+        row = db.one("SELECT * FROM products WHERE id = ?", product_id)
+        if row is None:
+            raise HTTPException(404, "No product has that number.")
+        return _form(row)
+
+    @app.put("/api/v1/products/{product_id}", dependencies=writes)
+    def change_json(product_id: int, sent: dict[str, str]) -> dict:
+        """Save the product's form. The phone leaves out what is empty, so a field not sent is one
+        that was cleared."""
+        instance, rev = _seen(sent.get("seen", ""))
+        if not rev.isdecimal() or len(rev) > 9:
+            raise api.Problem(400, "Bad form.")
+        try:
+            values = {f: sent.get(f, "") for f in store.FIELDS}
+            store.change(db, product_id, int(rev), values, instance)
+        except store.Refused as e:
+            raise api.Problem(422, str(e)) from e
+        except store.Stale as e:
+            row = db.one("SELECT * FROM products WHERE id = ?", product_id)
+            if row is None:
+                raise HTTPException(404, "No product has that number.") from e
+            again = {"form": _form(row)} if row["instance"] == instance else {}
+            raise api.Problem(409, STALE, **again) from e
         return product_json(product_id)
 
     @app.post("/api/v1/check", status_code=202, dependencies=writes)

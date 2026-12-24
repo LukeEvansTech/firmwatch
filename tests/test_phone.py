@@ -12,14 +12,14 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from fieldkit import runs
 from firmwatch import db as store
-from firmwatch import files, sweep
+from firmwatch import files, sweep, versions
 from firmwatch.web import create_app, phone
 from test_app import env, product  # noqa: F401  # pylint: disable=unused-import
 
 FIXTURES = Path(__file__).parent / "fixtures" / "phone"
 # "product" is the route a tapped alert opens: one product by its number
-NAMES = ("updates", "products", "product", "files", "status", "runs", "notifications")
-ROUTES = {"product": "products/5", "files": "products/5/files"}
+NAMES = ("updates", "products", "product", "files", "form", "status", "runs", "notifications")
+ROUTES = {"product": "products/5", "files": "products/5/files", "form": "products/5/form"}
 WHEN = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 TOOK = re.compile(r'"seconds": [\d.]+')
 # what tells one skip or product from another is random
@@ -246,3 +246,42 @@ def test_the_phone_starts_a_check_unless_one_is_running(env):  # noqa: F811
     phone(app, db, s, lambda trigger: "failed")
     broken = TestClient(app, base_url="https://firmwatch.example.test").post("/api/v1/check")
     assert (broken.status_code, broken.json()["error"]) == (503, "The check could not be started.")
+
+
+def test_the_phone_edits_a_product_with_the_page_s_own_form(env):  # noqa: F811
+    s, db, state = env
+    invented(db, s, state)
+    client = TestClient(create_app(s, db), base_url="https://firmwatch.example.test")
+    # one list of fields for the page and the phone, with every scheme named
+    assert {f[0] for f in store.FORM} == set(store.FIELDS)
+    assert set(store.SCHEME_LABELS) == set(versions.SCHEMES)
+    form = client.get("/api/v1/products/4/form").json()
+
+    def filled(**typed):
+        """What the phone sends: every field that holds something."""
+        values = {f["name"]: f["value"] for f in form["groups"][0]["fields"]} | typed
+        return {"seen": form["seen"]} | {k: v for k, v in values.items() if v}
+
+    path, stored = "/api/v1/products/4", dict(db.one("SELECT * FROM products WHERE id = 4"))
+    assert client.put(path, json=filled()).status_code == 200  # nothing changed, nothing written
+    assert dict(db.one("SELECT * FROM products WHERE id = 4")) == stored
+    refused = client.put(path, json=filled(url="ftp://vendor.example"))
+    assert (refused.status_code, refused.json()["error"]) == (
+        422,
+        "The page must be an http or https address.",
+    )
+    other = {"origin": "https://other.example"}
+    assert client.put(path, json=filled(installed="7.1.0"), headers=other).status_code == 403
+    for seen in ("", "x", "x:y", "x:" + "9" * 30):
+        assert client.put(path, json=filled() | {"seen": seen}).status_code == 400, seen
+    got = client.put(path, json=filled(installed="7.1.0")).json()
+    assert (got["devices"][0]["installed"], got["state"]) == ("7.1.0", "behind")
+    again = client.put(path, json=filled(installed="7.0.0"))
+    assert again.status_code == 409 and again.json()["form"]["seen"] == got["seen"]
+    # a removed product's number given to a new one: its form is not this one's
+    moved = client.put(path, json=filled() | {"seen": "x:1"})
+    assert moved.status_code == 409 and "form" not in moved.json()
+    form = client.get("/api/v1/products/4/form").json()
+    assert client.put(path, json=filled(installed="")).json()["devices"] == []
+    assert client.get("/api/v1/products/99/form").status_code == 404
+    assert client.put("/api/v1/products/99", json=filled()).status_code == 404
