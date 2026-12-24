@@ -7,6 +7,7 @@ import json
 import threading
 import time
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
@@ -568,6 +569,43 @@ def phone(app: FastAPI, db: DB, s: Settings) -> None:
             if p.row["id"] == product_id:
                 return _product(p)
         raise HTTPException(404, "No product has that number.")
+
+    @app.get("/api/v1/products/{product_id}/files")
+    def files_json(product_id: int) -> dict:
+        """The files kept for one product and what each version changes."""
+        row = db.one("SELECT file_error FROM products WHERE id = ?", product_id)
+        if row is None:
+            raise HTTPException(404, "No product has that number.")
+        return {"error": row["file_error"] or None, "versions": _kept(db, product_id)}
+
+
+def _kept(db: DB, product_id: int) -> list[dict]:
+    """A product's kept versions, newest first: what each changes and its files, as on the Files page."""
+    read = notes.for_page(db)
+    found: dict[str, dict] = {}
+    for f in db.all("SELECT * FROM files WHERE product_id = ? ORDER BY saved DESC", product_id):
+        n = read.get((product_id, f["version"]))
+        kept = found.setdefault(
+            f["version"],
+            {
+                "version": f["version"],
+                "changes": n["changes"] if n else [],
+                # why there are no changes to show, in place of them
+                "note": (n["why_none"] or None) if n else "The release notes are not read yet.",
+                "files": [],
+            },
+        )
+        kept["files"].append(
+            {
+                "id": f["id"],
+                "name": f["name"],
+                "size_label": f"{f['size'] / 1048576:.1f} MB",
+                "saved_at": api.iso(f["saved"]),
+                "from_label": "Uploaded" if f["origin"] == "upload" else "Vendor",
+                "url": f"/files/{f['id']}/{quote(f['name'])}",
+            }
+        )
+    return list(found.values())
 
 
 STALE = "This product was changed or removed since the page was opened. Nothing was saved."
