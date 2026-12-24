@@ -243,7 +243,8 @@ def _files(db: DB, s: Settings, run_id: int) -> None:
 
 def _due(db: DB) -> list[status.Product]:
     """Products whose latest version moved since it was last handled and a device may need it.
-    A first good read, or a move every device is already on, is handled without an alert."""
+    A first good read, or a move every device is already on or skips, is handled without an alert.
+    """
     due = []
     for prod in status.products(db):
         p = prod.row
@@ -251,7 +252,7 @@ def _due(db: DB) -> list[status.Product]:
             continue
         if versions.newer(p["scheme"], p["latest"], p["alerted"]) is False:
             continue  # the vendor went back to an older release: nothing new
-        nobody = prod.devices and all(d.state == "current" for d in prod.devices)
+        nobody = prod.devices and all(d.state in ("current", "skipped") for d in prod.devices)
         if p["alerted"] is None or nobody:
             db.run(
                 "UPDATE products SET alerted = ? WHERE id = ? AND latest = ?",
