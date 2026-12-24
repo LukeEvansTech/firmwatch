@@ -9,13 +9,14 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 from firmwatch import db as store
-from firmwatch import sweep
+from firmwatch import files, sweep
 from firmwatch.web import create_app
 from test_app import env, product  # noqa: F401  # pylint: disable=unused-import
 
 FIXTURES = Path(__file__).parent / "fixtures" / "phone"
 # "product" is the route a tapped alert opens: one product by its number
-NAMES = ("updates", "products", "product", "status", "runs", "notifications")
+NAMES = ("updates", "products", "product", "files", "status", "runs", "notifications")
+ROUTES = {"product": "products/5", "files": "products/5/files"}
 WHEN = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 TOOK = re.compile(r'"seconds": [\d.]+')
 PATTERN = {"reader": "pattern", "pattern": r"(\d+\.\d+\.\d+)"}
@@ -74,6 +75,28 @@ def invented(db, s, state):
         "Flashed live; the source reads the old version until a restart.",
         SAVED,
     )
+    router = db.one("SELECT * FROM products WHERE name = 'Router R5'")
+    data = s.common.db_path.parent
+    for version, name, origin in (
+        ("5.5.0", "router-r5-5.5.0.zip", "https://vendor.example/router-r5-5.5.0.zip"),
+        ("5.6.0", "router-r5-5.6.0.zip", "https://vendor.example/router-r5-5.6.0.zip"),
+        ("5.6.1", "router-r5-5.6.1.zip", "upload"),
+    ):
+        files.save(db, data, router, version, name, origin, [b"0" * 1572864])
+    db.run("UPDATE files SET saved = '2026-01-0' || id || ' 08:00:00'")
+    fixed = [
+        {"change": "Fixes a restart when two links drop.", "quote": "fixed a reboot on link loss"},
+        {"change": "Adds a setting for the fan speed.", "quote": "new fan speed option"},
+    ]
+    for version, changes in (("5.6.1", fixed), ("5.6.0", [])):
+        db.run(
+            "INSERT INTO notes (product_id, version, changes, texts, made) VALUES (?, ?, ?, ?, ?)",
+            router["id"],
+            version,
+            json.dumps(changes),
+            json.dumps([{"label": "Vendor page", "text": "invented"}]),
+            SAVED,
+        )
     sweep.notify.keep(
         db, "New firmware: Router R5", "5.6.1", "sent", open=f"products/{pid('Router R5')}"
     )
@@ -84,7 +107,7 @@ def test_the_phone_fixtures_are_the_routes_answers(env):  # noqa: F811
     invented(db, s, state)
     client = TestClient(create_app(s, db), base_url="https://firmwatch.example.test")
     for name in NAMES:
-        got = client.get("/api/v1/products/5" if name == "product" else f"/api/v1/{name}")
+        got = client.get(f"/api/v1/{ROUTES.get(name, name)}")
         assert got.status_code == 200, name
         # the times and durations are the run's own: compared as one fixed moment and length
         text = WHEN.sub("2026-01-02T08:00:00Z", json.dumps(got.json(), indent=2)) + "\n"
@@ -94,6 +117,20 @@ def test_the_phone_fixtures_are_the_routes_answers(env):  # noqa: F811
             path.write_text(text, encoding="utf-8")
         assert text == path.read_text(encoding="utf-8"), name
     assert client.get("/api/v1/products/99").status_code == 404
+
+
+def test_the_phone_downloads_a_kept_file_and_reads_why_one_is_missing(env):  # noqa: F811
+    s, db, state = env
+    invented(db, s, state)
+    client = TestClient(create_app(s, db), base_url="https://firmwatch.example.test")
+    kept = client.get("/api/v1/products/5/files").json()
+    assert [v["version"] for v in kept["versions"]] == ["5.6.1", "5.6.0", "5.5.0"]
+    assert [bool(v["changes"]) for v in kept["versions"]] == [True, False, False]
+    got = client.get(kept["versions"][0]["files"][0]["url"])
+    assert got.status_code == 200 and len(got.content) == 1572864
+    db.run("UPDATE products SET file_error = 'HTTP 403' WHERE id = 1")
+    assert client.get("/api/v1/products/1/files").json() == {"error": "HTTP 403", "versions": []}
+    assert client.get("/api/v1/products/99/files").status_code == 404
 
 
 def test_a_skip_from_the_phone_needs_a_reason_and_what_it_saw(env):  # noqa: F811

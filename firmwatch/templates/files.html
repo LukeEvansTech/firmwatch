@@ -22,7 +22,7 @@
               {% for c in n.changes %}<li>{{ c.change }} <q class="muted">{{ c.quote }}</q></li>{% endfor %}
             </ul>
             {% else %}
-            <p class="muted">{% if n.texts %}The vendor's texts say nothing about what this version changes.{% else %}No vendor page mentions this version, and the file holds no documents.{% endif %}</p>
+            <p class="muted">{{ n.why_none }}</p>
             {% endif %}
             {% if n.texts %}
             {% call fkp.fold("Read from " ~ fk.count(n.texts | length, "text")) %}

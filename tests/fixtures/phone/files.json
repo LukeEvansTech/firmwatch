@@ -1,0 +1,59 @@
+{
+  "error": null,
+  "versions": [
+    {
+      "version": "5.6.1",
+      "changes": [
+        {
+          "change": "Fixes a restart when two links drop.",
+          "quote": "fixed a reboot on link loss"
+        },
+        {
+          "change": "Adds a setting for the fan speed.",
+          "quote": "new fan speed option"
+        }
+      ],
+      "note": null,
+      "files": [
+        {
+          "id": 3,
+          "name": "router-r5-5.6.1.zip",
+          "size_label": "1.5 MB",
+          "saved_at": "2026-01-02T08:00:00Z",
+          "from_label": "Uploaded",
+          "url": "/files/3/router-r5-5.6.1.zip"
+        }
+      ]
+    },
+    {
+      "version": "5.6.0",
+      "changes": [],
+      "note": "The vendor's texts say nothing about what this version changes.",
+      "files": [
+        {
+          "id": 2,
+          "name": "router-r5-5.6.0.zip",
+          "size_label": "1.5 MB",
+          "saved_at": "2026-01-02T08:00:00Z",
+          "from_label": "Vendor",
+          "url": "/files/2/router-r5-5.6.0.zip"
+        }
+      ]
+    },
+    {
+      "version": "5.5.0",
+      "changes": [],
+      "note": "The release notes are not read yet.",
+      "files": [
+        {
+          "id": 1,
+          "name": "router-r5-5.5.0.zip",
+          "size_label": "1.5 MB",
+          "saved_at": "2026-01-02T08:00:00Z",
+          "from_label": "Vendor",
+          "url": "/files/1/router-r5-5.5.0.zip"
+        }
+      ]
+    }
+  ]
+}

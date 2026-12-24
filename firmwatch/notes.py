@@ -208,11 +208,20 @@ def run(db: DB, model: LLM, data: Path, run_id: int) -> None:
 
 
 def for_page(db: DB) -> dict[tuple[int, str], dict]:
-    return {
-        (r["product_id"], r["version"]): {
-            "changes": json.loads(r["changes"]),
-            "texts": json.loads(r["texts"]),
+    found = {}
+    for r in db.all("SELECT * FROM notes"):
+        changes, texts = json.loads(r["changes"]), json.loads(r["texts"])
+        why = ""
+        if not changes:
+            why = (
+                "The vendor's texts say nothing about what this version changes."
+                if texts
+                else "No vendor page mentions this version, and the file holds no documents."
+            )
+        found[r["product_id"], r["version"]] = {
+            "changes": changes,
+            "why_none": why,
+            "texts": texts,
             "made": r["made"],
         }
-        for r in db.all("SELECT * FROM notes")
-    }
+    return found
