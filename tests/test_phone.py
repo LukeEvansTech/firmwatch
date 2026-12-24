@@ -14,7 +14,7 @@ from fieldkit import runs
 from firmwatch import db as store
 from firmwatch import files, sweep, versions
 from firmwatch.web import create_app, phone
-from test_app import env, product  # noqa: F401  # pylint: disable=unused-import
+from test_app import bmc, env, product  # noqa: F401  # pylint: disable=unused-import
 
 FIXTURES = Path(__file__).parent / "fixtures" / "phone"
 # "product" is the route a tapped alert opens: one product by its number
@@ -285,3 +285,21 @@ def test_the_phone_edits_a_product_with_the_page_s_own_form(env):  # noqa: F811
     assert client.put(path, json=filled(installed="")).json()["devices"] == []
     assert client.get("/api/v1/products/99/form").status_code == 404
     assert client.put("/api/v1/products/99", json=filled()).status_code == 404
+
+
+def test_uploading_the_file_that_could_not_be_fetched_clears_the_failure(env):  # noqa: F811
+    s, db, _ = env
+    pid = bmc(db)
+    db.run("UPDATE products SET latest = '1.1', file_error = 'HTTP 403'")
+    row = db.one("SELECT * FROM products WHERE id = ?", pid)
+    client = TestClient(create_app(s, db), base_url="https://firmwatch.example.test")
+    for version, left in (("1.0", "HTTP 403"), ("1.1", None)):
+        sent = {"version": version, "instance": row["instance"], "rev": row["rev"]}
+        got = client.post(
+            f"/products/{pid}/files",
+            data=sent,
+            files={"file": ("bmc.zip", b"firmware")},
+            follow_redirects=False,
+        )
+        assert got.status_code == 303
+        assert client.get(f"/api/v1/products/{pid}/files").json()["error"] == left
