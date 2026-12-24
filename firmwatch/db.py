@@ -211,6 +211,7 @@ def migrate(c: sqlite3.Connection) -> None:
     add_column(c, "products", "update_url", "TEXT NOT NULL DEFAULT ''")
 
 
+_NOT_IN_HOST = re.compile(r"""[\s"%<>\\^`{|}]""")
 _LABEL = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
@@ -252,6 +253,9 @@ def check(p: dict) -> None:
         u = _split(p["url"])
         if u.scheme not in ("http", "https") or not u.hostname:
             raise Refused("The page must be an http or https address.")
+        # the phone reads the address as a URL, and one it cannot read hides every product
+        if p["url"][0].isspace() or _NOT_IN_HOST.search(u.hostname):
+            raise Refused("The page address has a space or a character no address can have.")
         if u.username or u.password:
             raise Refused("The page address must not carry a user or password.")
     elif p["reader"] not in ("none", "prometheus"):

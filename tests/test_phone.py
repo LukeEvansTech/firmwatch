@@ -270,6 +270,9 @@ def test_the_phone_edits_a_product_with_the_page_s_own_form(env):  # noqa: F811
         422,
         "The page must be an http or https address.",
     )
+    # an address the phone cannot read as a URL would hide every product there
+    for url in ("https://ven dor.example", "https://ven<dor.example", " https://vendor.example"):
+        assert client.put(path, json=filled(url=url)).status_code == 422, url
     other = {"origin": "https://other.example"}
     assert client.put(path, json=filled(installed="7.1.0"), headers=other).status_code == 403
     for seen in ("", "x", "x:y", "x:" + "9" * 30):
