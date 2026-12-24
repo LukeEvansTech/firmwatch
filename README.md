@@ -44,8 +44,9 @@ its product's latest), **Products** (one form per product), **Files** (every ver
 by the self-hosted model from the vendor page, the product's release notes page if it has one, and the documents in the file, each change shown with the words it came from), **Runs**.
 
 The iPhone app reads the same standing as JSON under `/api/v1` (`updates`, `products`, `products/{id}/files`
-for a product's release notes and kept files, `status`, `runs`). It changes nothing the app watches or keeps; it can skip a version on one device with a
-reason, as the Updates page can, and add or remove itself for alerts
+for a product's release notes and kept files, `status`, `runs`). It can do what the Updates
+page can (skip a version on one device with a reason, set a device to the latest version by hand,
+and undo either), start a check, and add or remove itself for alerts
 (`/api/v1/devices/{token}`). It has no sign-in of its own, so it must sit behind
 the same gateway as the pages.
 

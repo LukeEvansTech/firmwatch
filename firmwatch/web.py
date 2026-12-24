@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import quote
 
@@ -115,31 +116,10 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             return refused(request, "Say how you know the version.")
         if not installed.strip() or len(installed) > 60:
             return refused(request, "Say which version is installed.")
-        # A retained form can outlast a check or another correction. Match both the
-        # source reading and the version displayed over it in the same write.
-        with db.tx() as c:
-            updated = c.execute(
-                "INSERT OR REPLACE INTO corrections"
-                " (product_id, device, reads, installed, reason, saved)"
-                " SELECT p.id, d.device, d.installed, p.latest, ?, ?"
-                " FROM products p JOIN devices d ON d.product_id = p.id"
-                " LEFT JOIN corrections old ON old.product_id = p.id"
-                " AND old.device = d.device AND old.reads = d.installed"
-                " WHERE p.id = ? AND p.instance = ? AND p.rev = ? AND p.latest = ?"
-                " AND d.device = ? AND d.installed = ? AND COALESCE(old.installed, d.installed) = ?",
-                (
-                    reason,
-                    runs.now(),
-                    product_id,
-                    instance,
-                    rev,
-                    installed,
-                    device,
-                    reads,
-                    displayed,
-                ),
-            )
-        if updated.rowcount != 1:
+        sent = ByHand(
+            device=device, reads=reads, installed=displayed, version=installed, reason=reason
+        )
+        if not _write_by_hand(db, product_id, (instance, rev), sent):
             return refused(request, "The product or device reading changed. Reload Updates.", 409)
         return RedirectResponse("/", status_code=303)
 
@@ -320,10 +300,12 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
     # Where the mail's "Open in Firmwatch" button goes; the phone app opens the link from 0.3.0.
     mail.open_page(app, tpl, db=db, since="0.3.0")
     pages.notifications_page(app, tpl, db=db, context=lambda request: chrome("alerts"))
+
     # The command and the scheduler's job stay "check"; the button's path is the shared one.
-    pages.run_now(
-        app, start=lambda trigger: runs.begin(db, lambda t: bool(sweep.run(db, s, t)), trigger)
-    )
+    def start(trigger: str) -> bool | str:
+        return runs.begin(db, lambda t: bool(sweep.run(db, s, t)), trigger)
+
+    pages.run_now(app, start=start)
 
     def refused(request: Request, why: str, code: int = 400):
         return page(request, "refused.html", "products", code=code, why=why)
@@ -384,7 +366,7 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             "file_fetches_failed": sum(1 for p in prods if p.row["file_error"]),
         }
 
-    phone(app, db, s)
+    phone(app, db, s, start)
     metrics.mount(
         app,
         "firmwatch",
@@ -421,6 +403,7 @@ def _product(p: status.Product) -> dict:
     row = p.row
     return {
         "id": row["id"],
+        "seen": f"{row['instance']}:{row['rev']}",  # sent back with a write
         "name": row["name"],
         **_state(p.state),
         "new": p.new,
@@ -438,6 +421,7 @@ def _product(p: status.Product) -> dict:
                 "installed": d.installed,
                 **_state(d.state),
                 "skip": d.skip or None,
+                "skip_id": d.skip_instance or None,
                 "by_hand": d.by_hand or None,
                 "reads": d.reads or None,
             }
@@ -515,9 +499,80 @@ def _write_skip(
             )
 
 
-def phone(app: FastAPI, db: DB, s: Settings) -> None:
-    """The JSON the phone app reads, from ``status`` like the pages, and its one write here, a
-    skip. Sign-in is the gateway's, as for the pages."""
+class ByHand(BaseModel):
+    """A device a person knows is on the latest version: what was shown, and how they know."""
+
+    device: str
+    reads: str  # what the source reads
+    installed: str  # the version shown, which an earlier correction may have set
+    version: str  # the latest version, which it is set to
+    reason: str
+    seen: str = ""
+
+
+def _write_by_hand(db: DB, product_id: int, product: tuple[str, str], sent: ByHand) -> bool:
+    """False when the product, its latest version or the device's reading has changed."""
+    # A retained form can outlast a check or another correction. Match both the
+    # source reading and the version displayed over it in the same write.
+    with db.tx() as c:
+        updated = c.execute(
+            "INSERT OR REPLACE INTO corrections"
+            " (product_id, device, reads, installed, reason, saved)"
+            " SELECT p.id, d.device, d.installed, p.latest, ?, ?"
+            " FROM products p JOIN devices d ON d.product_id = p.id"
+            " LEFT JOIN corrections old ON old.product_id = p.id"
+            " AND old.device = d.device AND old.reads = d.installed"
+            " WHERE p.id = ? AND p.instance = ? AND p.rev = ? AND p.latest = ?"
+            " AND d.device = ? AND d.installed = ? AND COALESCE(old.installed, d.installed) = ?",
+            (
+                sent.reason,
+                runs.now(),
+                product_id,
+                *product,
+                sent.version,
+                sent.device,
+                sent.reads,
+                sent.installed,
+            ),
+        )
+    return updated.rowcount == 1
+
+
+class SkipUndo(BaseModel):
+    """What the phone sends to count a device as behind again: the skip it showed."""
+
+    device: str
+    version: str
+    first_seen_at: str
+    skip_id: str
+
+
+class ByHandUndo(BaseModel):
+    """What the phone sends to use the source again: the correction it showed."""
+
+    device: str
+    reads: str
+    installed: str
+    by_hand: str
+    seen: str
+
+
+def _reason(text: str, missing: str) -> str:
+    text = text.strip()
+    if not text or len(text) > 500:
+        raise api.Problem(400, missing, field="reason")
+    return text
+
+
+def _seen(text: str) -> tuple[str, str]:
+    """The product's instance and revision, from the ``seen`` its JSON carries."""
+    instance, _, rev = text.partition(":")
+    return instance, rev
+
+
+def phone(app: FastAPI, db: DB, s: Settings, start: Callable[[str], bool | str]) -> None:
+    """The JSON the phone app reads, from ``status`` like the pages, and its writes, each
+    one a page has too. Sign-in is the gateway's, as for the pages."""
     api.mount(
         app,
         name="firmwatch",
@@ -530,6 +585,8 @@ def phone(app: FastAPI, db: DB, s: Settings) -> None:
         doing="Checking",
         common=s.common,  # a crash the phone app reports is told
     )
+
+    writes = [Depends(guard.same_origin)]
 
     @app.get("/api/v1/updates")
     def updates_json() -> dict:
@@ -552,15 +609,59 @@ def phone(app: FastAPI, db: DB, s: Settings) -> None:
         shown = prods[(n - 1) * api.PER_PAGE : n * api.PER_PAGE]
         return api.paged([_product(p) for p in shown], n, len(prods))
 
-    @app.post("/api/v1/products/{product_id}/skip", dependencies=[Depends(guard.same_origin)])
+    @app.post("/api/v1/products/{product_id}/skip", dependencies=writes)
     def skip_json(product_id: int, sent: Skip) -> dict:
         """Skip the latest version on one device that is behind, as the Updates page does.
         Answers with the product as it now stands."""
-        reason = sent.reason.strip()
-        if not reason or len(reason) > 500:
-            raise api.Problem(400, "Say why this version is skipped.", field="reason")
+        _reason(sent.reason, "Say why this version is skipped.")
         _write_skip(db, product_id, sent)
         return product_json(product_id)
+
+    @app.post("/api/v1/products/{product_id}/unskip", dependencies=writes)
+    def unskip_json(product_id: int, sent: SkipUndo) -> dict:
+        """Count a skipped device as behind again."""
+        shown = Skip(reason="", **sent.model_dump(exclude={"skip_id"}))
+        _write_skip(db, product_id, shown, undo=sent.skip_id)
+        return product_json(product_id)
+
+    @app.post("/api/v1/products/{product_id}/installed", dependencies=writes)
+    def by_hand_json(product_id: int, sent: ByHand) -> dict:
+        """Set a device to the latest version by hand, until its source reads something else."""
+        sent.reason = _reason(sent.reason, "Say how you know the version.")
+        if not _write_by_hand(db, product_id, _seen(sent.seen), sent):
+            raise api.Problem(409, "The product or device reading changed. Reload it.")
+        return product_json(product_id)
+
+    @app.post("/api/v1/products/{product_id}/installed/undo", dependencies=writes)
+    def undo_by_hand_json(product_id: int, sent: ByHandUndo) -> dict:
+        """Use the source's reading again."""
+        with db.tx() as c:
+            gone = c.execute(
+                "DELETE FROM corrections WHERE product_id = ? AND device = ? AND reads = ?"
+                " AND installed = ? AND reason = ? AND EXISTS (SELECT 1 FROM products"
+                " WHERE id = product_id AND instance = ? AND rev = ?)",
+                (
+                    product_id,
+                    sent.device,
+                    sent.reads,
+                    sent.installed,
+                    sent.by_hand,
+                    *_seen(sent.seen),
+                ),
+            ).rowcount
+        if not gone:
+            raise api.Problem(409, "This device's version is no longer set by hand. Reload it.")
+        return product_json(product_id)
+
+    @app.post("/api/v1/check", status_code=202, dependencies=writes)
+    def check_now() -> dict:
+        """Start a check now, as the pages' button does."""
+        got = start("manual")
+        if got is False:
+            raise api.Problem(422, "A check is already running.")
+        if got is not True:
+            raise api.Problem(503, "The check could not be started.")
+        return {"started": True}
 
     @app.get("/api/v1/products/{product_id}")
     def product_json(product_id: int) -> dict:

@@ -5,12 +5,15 @@ a deliberate change: ``FIXTURES=write python -m pytest tests/test_phone.py``."""
 import json
 import os
 import re
+import time
 from pathlib import Path
 
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from fieldkit import runs
 from firmwatch import db as store
 from firmwatch import files, sweep
-from firmwatch.web import create_app
+from firmwatch.web import create_app, phone
 from test_app import env, product  # noqa: F401  # pylint: disable=unused-import
 
 FIXTURES = Path(__file__).parent / "fixtures" / "phone"
@@ -19,6 +22,8 @@ NAMES = ("updates", "products", "product", "files", "status", "runs", "notificat
 ROUTES = {"product": "products/5", "files": "products/5/files"}
 WHEN = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 TOOK = re.compile(r'"seconds": [\d.]+')
+# what tells one skip or product from another is random
+RANDOM = re.compile(r'(?<=")[0-9A-F]{32}(?=[":])')
 PATTERN = {"reader": "pattern", "pattern": r"(\d+\.\d+\.\d+)"}
 QUERY = {"device_label": "node", "version_label": "version"}
 SAVED = "2026-01-02 08:00:00"
@@ -58,7 +63,8 @@ def invented(db, s, state):
         return db.one("SELECT id FROM products WHERE name = ?", name)["id"]
 
     db.run(
-        "INSERT INTO skips (product_id, device, version, reason, saved) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO skips (product_id, device, version, reason, saved, instance)"
+        " VALUES (?, ?, ?, ?, ?, hex(randomblob(16)))",
         pid("Board X BMC"),
         "node-c",
         "1.4.2",
@@ -111,6 +117,7 @@ def test_the_phone_fixtures_are_the_routes_answers(env):  # noqa: F811
         assert got.status_code == 200, name
         # the times and durations are the run's own: compared as one fixed moment and length
         text = WHEN.sub("2026-01-02T08:00:00Z", json.dumps(got.json(), indent=2)) + "\n"
+        text = RANDOM.sub("0A" * 16, text)
         text = TOOK.sub('"seconds": 0.0', text)
         path = FIXTURES / f"{name}.json"
         if os.environ.get("FIXTURES") == "write":
@@ -163,3 +170,79 @@ def test_a_skip_from_the_phone_needs_a_reason_and_what_it_saw(env):  # noqa: F81
     assert got.json() == client.get("/api/v1/products/1").json()
     assert {d["name"]: d["state"] for d in got.json()["devices"]}["node-b"] == "skipped"
     assert client.post(path, json=sent | why).status_code == 409  # a second press changes nothing
+
+
+def test_the_phone_undoes_a_skip_it_showed_and_no_other(env):  # noqa: F811
+    s, db, state = env
+    invented(db, s, state)
+    client = TestClient(create_app(s, db), base_url="https://firmwatch.example.test")
+    before = client.get("/api/v1/products/1").json()
+    sent = {"device": "node-b", "version": "1.4.2", "first_seen_at": before["first_seen_at"]}
+    skipped = client.post("/api/v1/products/1/skip", json=sent | {"reason": "Waiting."}).json()
+    device = next(d for d in skipped["devices"] if d["name"] == "node-b")
+    path, sent = "/api/v1/products/1/unskip", sent | {"skip_id": device["skip_id"]}
+    for stale in ({"version": "1"}, {"device": "node-c"}, {"skip_id": "x"}, {"skip_id": ""}):
+        assert client.post(path, json=sent | stale).status_code == 409, stale
+    other = {"origin": "https://other.example"}
+    assert client.post(path, json=sent, headers=other).status_code == 403
+    assert client.post(path, json=sent).json() == before
+    assert client.post(path, json=sent).status_code == 409
+
+
+def test_the_phone_sets_a_version_by_hand_and_takes_it_back(env):  # noqa: F811
+    s, db, state = env
+    invented(db, s, state)
+    client = TestClient(create_app(s, db), base_url="https://firmwatch.example.test")
+    before = client.get("/api/v1/products/1").json()
+    path = "/api/v1/products/1/installed"
+    sent = {"device": "node-b", "reads": "1.3.9", "installed": "1.3.9", "version": "1.4.2"}
+    sent |= {"seen": before["seen"], "reason": "Flashed today."}
+    blank = client.post(path, json=sent | {"reason": " "})
+    assert (blank.status_code, blank.json()["field"]) == (400, "reason")
+    for stale in (
+        {"version": "1"},
+        {"reads": "1"},
+        {"installed": "1"},
+        {"seen": "x:1"},
+        {"seen": ""},
+    ):
+        assert client.post(path, json=sent | stale).status_code == 409, stale
+    other = {"origin": "https://other.example"}
+    assert client.post(path, json=sent, headers=other).status_code == 403
+    device = client.post(path, json=sent).json()["devices"][1]
+    assert (device["installed"], device["reads"], device["by_hand"], device["state"]) == (
+        "1.4.2",
+        "1.3.9",
+        "Flashed today.",
+        "current",
+    )
+    undo = {"device": "node-b", "reads": "1.3.9", "installed": "1.4.2", "by_hand": "Flashed today."}
+    undo["seen"] = before["seen"]
+    for stale in ({"installed": "1"}, {"by_hand": "x"}, {"seen": "x:1"}, {"device": "node-a"}):
+        assert client.post(f"{path}/undo", json=undo | stale).status_code == 409, stale
+    assert client.post(f"{path}/undo", json=undo).json() == before
+    assert client.post(f"{path}/undo", json=undo).status_code == 409
+
+
+def test_the_phone_starts_a_check_unless_one_is_running(env):  # noqa: F811
+    s, db, state = env
+    invented(db, s, state)
+    client = TestClient(create_app(s, db), base_url="https://firmwatch.example.test")
+    other = {"origin": "https://other.example"}
+    assert client.post("/api/v1/check", headers=other).status_code == 403
+    with runs.only(db) as mine:
+        assert mine
+        busy = client.post("/api/v1/check")
+        assert (busy.status_code, busy.json()["error"]) == (422, "A check is already running.")
+    count = "SELECT COUNT(*) AS n FROM runs"
+    had = db.one(count)["n"]
+    assert client.post("/api/v1/check").status_code == 202
+    ended = "SELECT COUNT(*) AS n FROM runs WHERE finished IS NOT NULL"
+    deadline = time.monotonic() + 30
+    while db.one(ended)["n"] == had and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert db.one(ended)["n"] == had + 1
+    app = FastAPI()
+    phone(app, db, s, lambda trigger: "failed")
+    broken = TestClient(app, base_url="https://firmwatch.example.test").post("/api/v1/check")
+    assert (broken.status_code, broken.json()["error"]) == (503, "The check could not be started.")

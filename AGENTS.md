@@ -13,7 +13,7 @@ holds what the code does not say.
   (`corrections`) replaces a device's reading only while the source still reads the value it was
   set against, so a lagging source (vSphere after a live flash) cannot hide a later change. Products and their form
   writes: `db.py`. Pages: `web.py` and `templates/`. The iPhone app's JSON: `web.phone`
-  (`/api/v1`, from `status` like the pages, whose writes are a skip and fieldkit's device registration; shapes and errors are fieldkit's `api`). The scheduler, storage helpers, mail,
+  (`/api/v1`, from `status` like the pages, whose writes are the Updates page's, "Check now" and fieldkit's device registration; shapes and errors are fieldkit's `api`). The scheduler, storage helpers, mail,
   alerts, guard and metrics come from `fieldkit`, and so do the page shell, the form and badge
   macros, the Runs and Notifications pages and the 404 page (`pages`); change them there, not here.
 - Deployed on the talos-cluster (`kubernetes/apps/custom/firmwatch`), which alerts on
@@ -37,7 +37,7 @@ holds what the code does not say.
 - **"Check now" is in the top bar of the app's own pages** (Updates, Devices, Products, Files),
   above the status line that names each failed product, because Updates, not Runs, is the page
   that is kept open. The shared pages (Runs, Notifications, 404) keep the library's layout.
-- **The phone's own routes are in `web.py`** (`web.phone`): four short routes do not make a module.
+- **The phone's own routes are in `web.py`** (`web.phone`): short routes over the pages' own writes do not make a module.
 - **`tests/fixtures/phone` is the phone app's source for its fixtures.** A change to the phone's
   JSON is made here first (`FIXTURES=write python -m pytest tests/test_phone.py`), then copied
   to the phone app.
@@ -82,8 +82,9 @@ holds what the code does not say.
   `updates` on the phone), and links to vendor pages. It says nothing of how the sources did, in
   the plain text as well: that is on the Runs page. An iPhone gets the web page until the last
   phone to call had 0.3.0 or later (`since=` in `web.py`). Skipping is on the Updates page and on the
-  phone's product page (`POST /api/v1/products/{id}/skip`), always with a typed reason; the phone
-  names the version and device it showed, and is refused (409) when that has changed.
+  phone's product page (`POST /api/v1/products/{id}/skip`), always with a typed reason; so is setting a
+  version by hand (`…/installed`). The phone names what it showed (the version, the device, the skip or
+  the reading) in every write, and is refused (409) when that has changed.
 - **`/mail/skip` is for mails sent before 2026-12-15**; remove it after 2027-01-15. It sets and
   never replaces a skip, and Undo removes only the skips its own press added.
 - **What hardware Luke owns is not in this repository**: no product list, hostnames,
