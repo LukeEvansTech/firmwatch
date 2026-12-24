@@ -3,6 +3,7 @@
   "behind": [
     {
       "id": 1,
+      "seen": "0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A:1",
       "name": "Board X BMC",
       "state": "behind",
       "state_label": "Behind",
@@ -24,6 +25,7 @@
           "state_label": "Up to date",
           "tone": "ok",
           "skip": null,
+          "skip_id": null,
           "by_hand": null,
           "reads": null
         },
@@ -36,6 +38,7 @@
           "state_label": "Behind",
           "tone": "bad",
           "skip": null,
+          "skip_id": null,
           "by_hand": null,
           "reads": null
         },
@@ -48,6 +51,7 @@
           "state_label": "Skipped",
           "tone": "plain",
           "skip": "Waiting for the vendor to fix fan control.",
+          "skip_id": "0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A",
           "by_hand": null,
           "reads": null
         }
@@ -55,6 +59,7 @@
     },
     {
       "id": 2,
+      "seen": "0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A:1",
       "name": "Rack PDU network card",
       "state": "behind",
       "state_label": "Behind",
@@ -76,6 +81,7 @@
           "state_label": "Behind",
           "tone": "bad",
           "skip": null,
+          "skip_id": null,
           "by_hand": null,
           "reads": null
         }

@@ -1,5 +1,6 @@
 {
   "id": 5,
+  "seen": "0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A:1",
   "name": "Router R5",
   "state": "no-devices",
   "state_label": "No installed version",
