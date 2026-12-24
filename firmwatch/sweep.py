@@ -29,6 +29,7 @@ ENV = Environment(
     loader=FileSystemLoader([Path(__file__).parent / "templates", design.PATH]),
     autoescape=select_autoescape(["html"]),
 )
+ITEMS = ("item", "items")  # what a run counts: versions and devices read
 INSTALLED = "Installed versions"
 FILES = "Files"
 # Prometheus is ours and cheap to ask; the vendors are asked once a day.

@@ -21,7 +21,6 @@ from . import files, notes, status, sweep, versions
 from .config import Settings
 
 HERE = Path(__file__).parent
-ITEMS = ("item", "items")  # what a run counts: versions and devices read
 
 
 TABS = [
@@ -255,7 +254,7 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
         db=db,
         schedule=s.schedule,
         tz=s.common.timezone,
-        items=ITEMS,
+        items=sweep.ITEMS,
         columns=[("Alerts", "alerts")],
         noun="check",  # the page's words: "Check now", "Last check", as on the app's own pages
         doing="Checking",
@@ -525,7 +524,7 @@ def phone(app: FastAPI, db: DB, s: Settings) -> None:
         db=db,
         next_run=lambda: scheduler.next_time(s.schedule, s.common.timezone),
         delivered=sweep.DELIVERED,
-        items=ITEMS,  # a run counts versions, devices, files and notes together
+        items=sweep.ITEMS,  # a run counts versions, devices, files and notes together
         noun="check",
         doing="Checking",
         common=s.common,  # a crash the phone app reports is told
