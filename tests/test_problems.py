@@ -1,6 +1,8 @@
-"""The alerts about the check itself: it crashed, it read no vendor, or its mail failed."""
+"""The alerts about the check itself: it crashed, it read no vendor, or its mail failed; and a
+release skipped before its alert went."""
 
 from fastapi.testclient import TestClient
+from fieldkit import runs
 from firmwatch import config
 from firmwatch import db as store
 from firmwatch import sweep
@@ -77,3 +79,23 @@ def test_a_mail_that_failed_says_so_once_until_one_goes_out(env, monkeypatch):  
     assert seen == [1, 1, 1, 2]
     # the release alert itself still went each time
     assert state["pushed"].count("New firmware: Board X BMC") == 4
+
+
+def test_a_release_skipped_before_its_alert_went_is_not_announced(env):  # noqa: F811
+    s, db, state = env
+    pid = bmc(db)
+    state["latest"]["Board X BMC"] = "1.0"
+    state["installed"]["fw_info"] = {"node-a": "1.0", "node-b": "1.0"}
+    sweep.run(db, s)
+    state["latest"]["Board X BMC"], state["push"] = "1.1", "failed: ConnectionError"
+    sweep.run(db, s)
+    with db.tx() as c:
+        store.skip(c, pid, "node-a", "1.1", "Waiting for a window.", runs.now())
+    sweep.run(db, s)
+    assert db.one("SELECT alerted FROM products")["alerted"] == "1.0"  # node-b is behind: still due
+    with db.tx() as c:
+        store.skip(c, pid, "node-b", "1.1", "Waiting for a window.", runs.now())
+    state["push"] = "sent"
+    sweep.run(db, s)
+    assert state["pushed"] == []
+    assert db.one("SELECT alerted FROM products")["alerted"] == "1.1"
