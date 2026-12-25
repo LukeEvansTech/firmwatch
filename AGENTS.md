@@ -60,6 +60,13 @@ holds what the code does not say.
   read. A run that read no version is not a success.
   A version longer than 60 characters, or with a character other than letters, digits, `.`, `_`,
   `+` and `-` (spaces around it aside), is a failed read of that product (`versions.checked`).
+- **Vendor text is read within bounds.** Pages go through `html.parser` (`sources.page_text`,
+  `files.link`), never a regular expression over raw HTML, and at most `sources.LIMIT` characters
+  are read. A product's own pattern runs in a child process with a time limit
+  (`sources.SEARCH_SECONDS`); past it the read failed. A file pattern is tried only on links and
+  names of up to `files.LONGEST` characters.
+- **A missed check is caught up once at start.** When that check did not finish, the next start
+  leaves it to the schedule.
 - **A version a scheme cannot read is unknown, never older.** Comparison is per scheme in
   `versions.py`, each with tests; never compare version strings directly.
 - **The first read of a product is a baseline.** It is recorded and announced to nobody; so is

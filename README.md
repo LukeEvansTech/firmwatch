@@ -13,7 +13,8 @@ Once a day, for each product:
    filename), Schneider's document pages for APC network cards, the TrueNAS train manifest (or, for the next major version, the newest
    train that is not a nightly, release candidates included), NVIDIA's firmware downloader (by the
    card's part number), or
-   any page searched with a pattern (Solidigm and Intel SSD pages). A vendor that lists its
+   any page searched with a pattern (Solidigm and Intel SSD pages; a search that takes over
+   20 seconds is a failed read). A vendor that lists its
    releases only on the device itself is read from Prometheus instead: an exporter publishes the
    newest release as a `latest` label on the product's query.
 2. **Installed version**, from a Prometheus query returning one series per device (the fleet

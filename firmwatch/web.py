@@ -388,7 +388,12 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
         )
         # An empty database has nothing to check: a catch-up would only log a failed run.
         has_products = db.one("SELECT 1 FROM products LIMIT 1") is not None
-        if has_products and scheduler.missed(s.schedule, s.common.timezone, runs.last_started(db)):
+        # A missed check is caught up once: when the newest run is itself a catch-up that did not
+        # finish, the next one is at the next scheduled time.
+        last, since = db.one("SELECT * FROM runs ORDER BY id DESC LIMIT 1"), runs.last_started(db)
+        if last and last["trigger"] == "start":
+            since = runs.parse(last["started"]).timestamp()
+        if has_products and scheduler.missed(s.schedule, s.common.timezone, since):
             threading.Thread(target=sweep.run, args=(db, s, "start"), daemon=True).start()
     return app
 
