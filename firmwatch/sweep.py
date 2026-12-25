@@ -97,6 +97,7 @@ def _latest(db: DB, s: Settings, run_id: int, p) -> bool:
             version = installed.latest(s.prometheus_url, p["query"], p["scheme"])
         else:
             version = sources.read(p)
+        versions.checked(version)
     except Exception as e:  # pylint: disable=broad-exception-caught
         why = reason(e)
         db.run(

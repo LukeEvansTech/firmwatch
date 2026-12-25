@@ -35,12 +35,13 @@ def _series(prometheus_url: str, query: str) -> list[dict[str, str]]:
 
 def read(prometheus_url: str, query: str, device_label: str, version_label: str) -> dict[str, str]:
     """``{device: version}`` for the series the query returns. Raises on a failed read; an
-    answer with no series is a failed read too (the query or the exporter is wrong)."""
+    answer with no series is a failed read too (the query or the exporter is wrong), and so is one
+    with a label that cannot be a version."""
     found: dict[str, str] = {}
     for labels in _series(prometheus_url, query):
         device, version = labels.get(device_label, ""), labels.get(version_label, "")
         if device and version and version.lower() not in PLACEHOLDERS:
-            found[device] = version
+            found[device] = versions.checked(version)
     if not found:
         raise ValueError("the query found no device with both labels set to a version")
     return found

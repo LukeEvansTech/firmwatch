@@ -58,6 +58,8 @@ holds what the code does not say.
 - **A failed read is not an empty one.** A failed check keeps the last good latest version and
   shows "Check failed", never "Up to date"; a failed Prometheus query keeps the devices last
   read. A run that read no version is not a success.
+  A version longer than 60 characters, or with a character other than letters, digits, `.`, `_`,
+  `+` and `-` (spaces around it aside), is a failed read of that product (`versions.checked`).
 - **A version a scheme cannot read is unknown, never older.** Comparison is per scheme in
   `versions.py`, each with tests; never compare version strings directly.
 - **The first read of a product is a baseline.** It is recorded and announced to nobody; so is

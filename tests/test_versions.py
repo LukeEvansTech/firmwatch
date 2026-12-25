@@ -59,6 +59,72 @@ def test_newest_skips_what_it_cannot_read():
     assert versions.newest("dotted", ["junk"]) is None
 
 
+MANY = "9" * 5000  # far past the limit
+
+
+@pytest.mark.parametrize(
+    "scheme, v",
+    [
+        ("dotted", f"1.{MANY}"),
+        ("lettered", f"1.{MANY}a"),
+        ("prefixed", f"E{MANY}"),
+        ("hotfix", f"26.7.6_{MANY}"),
+        ("hotfix", f"{MANY}_1"),
+        ("release", f"27.0.0-RC.{MANY}"),
+        ("release", f"{MANY}-RC.1"),
+        ("dotted", "1." + "9" * 19),  # short enough, but no version has such a number
+        ("lettered", "1." + "9" * 19 + "a"),
+        ("prefixed", "E" + "9" * 19),
+        ("hotfix", "26.7.6_" + "9" * 19),
+        ("release", "27.0.0-RC." + "9" * 19),
+        ("dotted", "1" + ".1" * 30),  # 61 characters
+    ],
+)
+def test_a_version_past_the_limits_is_unknown(scheme, v):
+    assert versions.SCHEMES[scheme](v) is None
+    assert versions.newer(scheme, v, "1.0") is None and versions.newer(scheme, "1.0", v) is None
+    assert versions.newest(scheme, [v]) is None
+
+
+def test_a_version_at_the_limits_is_read():
+    assert versions.newer("dotted", "1." + "9" * 18, "1.0") is True
+    assert versions.newer("dotted", "1" + ".1" * 29 + "1", "1.0") is True  # 60 characters
+
+
+@pytest.mark.parametrize(
+    "v",
+    [
+        "7.25.2",
+        "01.08.05",
+        "v2.5.3.3",
+        "2.8a",
+        "3.7a",
+        "E2010650",
+        "VDV10194",
+        "8DV1RA13",
+        "26.7.6_3",
+        "26.7.10p2",
+        "26.51.2014",
+        "25.10.8",
+        "27.0.0-BETA.1",
+        "27.0.0-RC.1",
+        "v3.3.8.dev7",
+        "20260811",
+        "1.4.2+build.7",
+        " E2010650 ",  # every scheme ignores the spaces around a version
+        "1" * 60,
+    ],
+)
+def test_a_real_version_passes_the_check_unchanged(v):
+    assert versions.checked(v) == v
+
+
+@pytest.mark.parametrize("v", ["", " ", "1.0 now", "1.0\n", "1/0", "<b>1.0</b>", "1.0é", "1" * 61])
+def test_what_cannot_be_a_version_is_refused(v):
+    with pytest.raises(ValueError):
+        versions.checked(v)
+
+
 def read(name):
     return (FIX / name).read_text(errors="replace")
 
