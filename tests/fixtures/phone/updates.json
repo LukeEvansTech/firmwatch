@@ -1,4 +1,12 @@
 {
+  "coverage": {
+    "title": "Some readings are missing or out of date",
+    "tone": "warn",
+    "text": "5 current, 2 behind, 1 skipped, 1 unverified. Of these, 1 set by hand. 2 products have no installed version.",
+    "last_success_at": "2026-01-02T08:00:00Z",
+    "action": "See every device",
+    "path": "/devices"
+  },
   "devices_behind": 2,
   "behind": [
     {

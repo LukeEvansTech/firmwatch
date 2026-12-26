@@ -145,6 +145,12 @@ def by_hand(prods: list[Product]) -> list[tuple[Product, Device]]:
     return [(p, d) for p in prods for d in p.devices if d.by_hand]
 
 
+def by_id(db: DB, product_id: int) -> Product | None:
+    """The same evaluation as the list, for a single product."""
+    row = db.one("SELECT * FROM products WHERE id = ?", product_id)
+    return product(db, row) if row else None
+
+
 def products(db: DB) -> list[Product]:
     """Every product, by name."""
     return [product(db, r) for r in db.all("SELECT * FROM products ORDER BY name")]

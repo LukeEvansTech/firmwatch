@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import quote
@@ -47,7 +48,8 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
 
     def chrome(nav: str, all_products=None) -> dict:
         """What the base page reads on every page: the tabs' count and the status line."""
-        all_products = all_products or status.products(db)
+        if all_products is None:
+            all_products = status.products(db)
         behind = sum(len(p.behind) for p in all_products)
         return {
             "nav": nav,
@@ -92,6 +94,7 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             "updates",
             all_products=prods,
             behind=behind,
+            coverage=_coverage(db, s, prods),
             # announced but with no installed version to compare, so not in the table above
             new=[p for p in prods if p.new and not p.behind and p.state != "current"],
             skipped=status.skipped(prods),
@@ -124,8 +127,26 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
         return RedirectResponse("/", status_code=303)
 
     @app.post("/products/{product_id}/installed/undo", dependencies=writes)
-    def undo_installed(product_id: int, device: str = Form(...)):
-        db.run("DELETE FROM corrections WHERE product_id = ? AND device = ?", product_id, device)
+    def undo_installed(
+        request: Request,
+        product_id: int,
+        device: str = Form(...),
+        reads: str = Form(""),
+        installed: str = Form(""),
+        by_hand: str = Form(""),
+        seen: str = Form(""),
+    ):
+        sent = ByHandUndo(
+            device=device, reads=reads, installed=installed, by_hand=by_hand, seen=seen
+        )
+        if not _undo_by_hand(db, product_id, sent):
+            return page(
+                request,
+                "refused.html",
+                "updates",
+                code=409,
+                why="The correction or product changed. Nothing was removed.",
+            )
         return RedirectResponse("/", status_code=303)
 
     @app.post("/products/{product_id}/skip", dependencies=writes)
@@ -246,8 +267,10 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
     def mailed(fields: dict[str, str]) -> tuple[status.Product, str]:
         """The product and version a link in the mail names. The link is signed, so both are
         the app's own words; the product may have gone since."""
-        for p in status.products(db):
-            if str(p.row["id"]) == fields.get("product"):
+        key = fields.get("product", "")
+        if key.isdecimal() and len(key) < 19:
+            p = status.by_id(db, int(key))
+            if p and str(p.row["id"]) == key:
                 return p, fields.get("version", "")
         raise HTTPException(404, "That product is no longer watched.")
 
@@ -398,6 +421,73 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
     return app
 
 
+def _coverage(db: DB, s: Settings, prods: list[status.Product]) -> dict:
+    """Compare the whole fleet, including devices that do not appear in Updates."""
+    if not prods:
+        return api.coverage(
+            "No products yet",
+            tone="plain",
+            text="Add a product to start checking firmware.",
+            action=("Add a product", "/products?open=add#add"),
+        )
+
+    states = Counter(d.state for p in prods for d in p.devices)
+    unverified = states.total() - states["current"] - states["behind"] - states["skipped"]
+    missing = sum(not p.devices for p in prods)
+    manual = len(status.by_hand(prods))
+    text = (
+        f"{states['current']} current, {states['behind']} behind, "
+        f"{states['skipped']} skipped, {unverified} unverified."
+    )
+    if manual:
+        text += f" Of these, {manual} set by hand."
+    if missing:
+        noun = "product has" if missing == 1 else "products have"
+        text += f" {missing} {noun} no installed version."
+
+    last = runs.last_success(db, sweep.DELIVERED)
+    latest = db.one(
+        f"SELECT status, ({sweep.DELIVERED}) AS delivered FROM runs ORDER BY id DESC LIMIT 1"
+    )
+    checks = ("Open Runs", "/runs")
+    devices = ("See every device", "/devices")
+    if latest and latest["status"] == "running" and runs.busy(db):
+        return api.coverage(
+            "Checking firmware", tone="plain", text=text, last_success=last, action=checks
+        )
+    if latest and not latest["delivered"]:
+        return api.coverage(
+            "The last check did not finish successfully",
+            tone="bad",
+            text=text,
+            last_success=last,
+            action=checks,
+        )
+    if not last:
+        return api.coverage("Waiting for the first check", tone="plain", text=text, action=checks)
+    if scheduler.missed(s.schedule, s.common.timezone, last):
+        return api.coverage(
+            "A firmware check is overdue", tone="warn", text=text, last_success=last, action=checks
+        )
+    if missing or unverified or any(p.row["devices_error"] for p in prods):
+        return api.coverage(
+            "Some readings are missing or out of date",
+            tone="warn",
+            text=text,
+            last_success=last,
+            action=devices,
+        )
+    if manual or states["skipped"]:
+        title = (
+            "Some versions are skipped or set by hand"
+            if states["behind"]
+            else "No updates need action"
+        )
+        return api.coverage(title, tone="plain", text=text, last_success=last, action=devices)
+    title = "Firmware updates available" if states["behind"] else "All devices are up to date"
+    return api.coverage(title, tone="ok", text=text, last_success=last, action=devices)
+
+
 def _state(key: str) -> dict:
     label, tone = status.STATES[key]
     return {"state": key, "state_label": label, "tone": tone or "plain"}
@@ -473,7 +563,7 @@ def _write_skip(
 ) -> None:
     with db.tx() as c:
         c.execute("BEGIN IMMEDIATE")
-        p = next((p for p in status.products(db) if p.row["id"] == product_id), None)
+        p = status.by_id(db, product_id)
         if p is None:
             raise api.Problem(404, "No product has that number.")
         if product is not None and product != (p.row["instance"], p.row["rev"]):
@@ -553,13 +643,34 @@ class SkipUndo(BaseModel):
 
 
 class ByHandUndo(BaseModel):
-    """What the phone sends to use the source again: the correction it showed."""
+    """Use the source again for the correction the page or phone showed."""
 
     device: str
     reads: str
     installed: str
     by_hand: str
     seen: str
+
+
+def _undo_by_hand(db: DB, product_id: int, sent: ByHandUndo) -> bool:
+    """Only remove the exact correction displayed on this product revision."""
+    with db.tx() as c:
+        gone = c.execute(
+            "DELETE FROM corrections WHERE product_id = ? AND device = ? AND reads = ?"
+            " AND installed = ? AND reason = ? AND EXISTS (SELECT 1 FROM products"
+            " WHERE id = product_id AND instance = ? AND rev = ?)"
+            " AND EXISTS (SELECT 1 FROM devices d WHERE d.product_id = corrections.product_id"
+            " AND d.device = corrections.device AND d.installed = corrections.reads)",
+            (
+                product_id,
+                sent.device,
+                sent.reads,
+                sent.installed,
+                sent.by_hand,
+                *_seen(sent.seen),
+            ),
+        ).rowcount
+    return gone == 1
 
 
 def _form(row) -> dict:
@@ -632,6 +743,7 @@ def phone(app: FastAPI, db: DB, s: Settings, start: Callable[[str], bool | str])
             (p for p in prods if p.behind), key=lambda p: p.row["latest_since"] or "", reverse=True
         )
         return {
+            "coverage": _coverage(db, s, prods),
             "devices_behind": sum(len(p.behind) for p in prods),
             "behind": [_product(p) for p in behind],
             "new": [_product(p) for p in prods if p.new and not p.behind and p.state != "current"],
@@ -670,21 +782,7 @@ def phone(app: FastAPI, db: DB, s: Settings, start: Callable[[str], bool | str])
     @app.post("/api/v1/products/{product_id}/installed/undo", dependencies=writes)
     def undo_by_hand_json(product_id: int, sent: ByHandUndo) -> dict:
         """Use the source's reading again."""
-        with db.tx() as c:
-            gone = c.execute(
-                "DELETE FROM corrections WHERE product_id = ? AND device = ? AND reads = ?"
-                " AND installed = ? AND reason = ? AND EXISTS (SELECT 1 FROM products"
-                " WHERE id = product_id AND instance = ? AND rev = ?)",
-                (
-                    product_id,
-                    sent.device,
-                    sent.reads,
-                    sent.installed,
-                    sent.by_hand,
-                    *_seen(sent.seen),
-                ),
-            ).rowcount
-        if not gone:
+        if not _undo_by_hand(db, product_id, sent):
             raise api.Problem(409, "This device's version is no longer set by hand. Reload it.")
         return product_json(product_id)
 
@@ -729,9 +827,8 @@ def phone(app: FastAPI, db: DB, s: Settings, start: Callable[[str], bool | str])
     @app.get("/api/v1/products/{product_id}")
     def product_json(product_id: int) -> dict:
         """One product, for a tapped alert (``open`` is ``products/<id>``)."""
-        for p in status.products(db):
-            if p.row["id"] == product_id:
-                return _product(p)
+        if p := status.by_id(db, product_id):
+            return _product(p)
         raise HTTPException(404, "No product has that number.")
 
     @app.get("/api/v1/products/{product_id}/files")

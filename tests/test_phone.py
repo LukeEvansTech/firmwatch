@@ -306,3 +306,122 @@ def test_uploading_the_file_that_could_not_be_fetched_clears_the_failure(env):  
         )
         assert got.status_code == 303
         assert client.get(f"/api/v1/products/{pid}/files").json()["error"] == left
+
+
+def test_updates_distinguish_a_quiet_fleet_from_missing_or_skipped_checks(env):  # noqa: F811
+    s, db, state = env
+    client = TestClient(create_app(s, db), base_url="https://firmwatch.example.test")
+
+    def coverage():
+        check = client.get("/api/v1/updates").json()["coverage"]
+        assert check["title"] in client.get("/").text
+        return check
+
+    assert coverage()["path"] == "/products?open=add#add"
+    pid = bmc(db)
+    assert coverage()["last_success_at"] is None
+    state["latest"]["Board X BMC"] = "1.1"
+    state["installed"]["fw_info"] = {"host-a": "1.1"}
+    sweep.run(db, s)
+    checked = coverage()
+    assert checked["tone"] == "ok" and checked["last_success_at"]
+    assert checked["text"].startswith("1 current")
+    state["installed"]["fw_info"] = {"host-a": "1.0"}
+    sweep.run(db, s)
+    with db.tx() as c:
+        store.skip(c, pid, "host-a", "1.1", "later", SAVED)
+    skipped = coverage()
+    assert skipped["title"] == "No updates need action" and skipped["tone"] != "ok"
+    assert "1 skipped" in skipped["text"] and skipped["path"] == "/devices"
+    state["latest"].clear()
+    sweep.run(db, s)
+    failed = coverage()
+    assert failed["tone"] == "bad" and failed["path"] == "/runs"
+    assert failed["last_success_at"] and "1 unverified" in failed["text"]
+    state["latest"]["Board X BMC"] = "1.1"
+    sweep.run(db, s)
+    db.run("UPDATE runs SET finished = '2020-01-02 06:00:00'")
+    assert "overdue" in coverage()["title"]
+
+
+def test_updates_count_hand_set_devices_within_their_standing(env):  # noqa: F811
+    s, db, state = env
+    invented(db, s, state)
+    client = TestClient(create_app(s, db), base_url="https://firmwatch.example.test")
+    updates = client.get("/api/v1/updates").json()
+    assert updates["devices_behind"] == 2
+    assert updates["coverage"]["tone"] == "warn"
+    assert updates["coverage"]["text"] == (
+        "5 current, 2 behind, 1 skipped, 1 unverified. Of these, 1 set by hand. "
+        "2 products have no installed version."
+    )
+
+
+def test_one_product_reads_only_its_own_status_at_any_fleet_size(env, monkeypatch):  # noqa: F811
+    s, db, state = env
+    pid = bmc(db)
+    state["latest"]["Board X BMC"] = "1.1"
+    state["installed"]["fw_info"] = {"host-a": "1.0"}
+    sweep.run(db, s)
+    client = TestClient(create_app(s, db), base_url="https://firmwatch.example.test")
+    expected = client.get("/api/v1/products").json()["items"][0]
+    queries = []
+
+    def trace(read):
+        def counted(sql, *args):
+            if any(
+                f"FROM {table}" in sql for table in ("products", "devices", "skips", "corrections")
+            ):
+                queries.append(sql)
+            return read(sql, *args)
+
+        return counted
+
+    monkeypatch.setattr(db, "one", trace(db.one))
+    monkeypatch.setattr(db, "all", trace(db.all))
+    previous = 1
+    for size in (1, 100, 500):
+        with db.tx() as c:
+            c.executemany(
+                "INSERT INTO products(name, reader, query) VALUES (?, 'pattern', 'info')",
+                [(f"Fixture {i}",) for i in range(previous, size)],
+            )
+        previous = size
+        queries.clear()
+        assert client.get(f"/api/v1/products/{pid}").json() == expected
+        assert len(queries) == 4
+
+    queries.clear()
+    sent = {
+        "device": "host-a",
+        "version": "1.1",
+        "first_seen_at": expected["first_seen_at"],
+        "reason": "later",
+    }
+    assert client.post(f"/api/v1/products/{pid}/skip", json=sent).json()["state"] == "skipped"
+    assert len(queries) == 8  # validation and response
+
+
+def test_an_old_web_form_cannot_undo_a_new_correction(env):  # noqa: F811
+    s, db, state = env
+    invented(db, s, state)
+    client = TestClient(create_app(s, db), base_url="https://firmwatch.example.test")
+    row = db.one("SELECT * FROM corrections")
+    path = f"/products/{row['product_id']}/installed/undo"
+
+    def shown():
+        body = client.get("/").text.split(f'action="{path}"')[1].split("</form>")[0]
+        return dict(re.findall(r'type="hidden" name="(\w+)" value="([^"]*)"', body))
+
+    stale = shown()
+    db.run("UPDATE corrections SET reason = 'new reason'")
+    for old in (stale, shown() | {"seen": "other:1"}):
+        response = client.post(path, data=old)
+        assert response.status_code == 409 and "Reload Updates" in response.text
+        assert db.one("SELECT reason FROM corrections")["reason"] == "new reason"
+    current = shown()
+    db.run("UPDATE devices SET installed = '8' WHERE device = ?", row["device"])
+    assert client.post(path, data=current).status_code == 409
+    db.run("UPDATE devices SET installed = ? WHERE device = ?", row["reads"], row["device"])
+    assert client.post(path, data=current, follow_redirects=False).status_code == 303
+    assert not db.all("SELECT * FROM corrections")

@@ -88,7 +88,7 @@ def test_refresh_after_a_check_keeps_skips_and_behind_in_one_readonly_panel(tmp_
     with db.tx() as connection:
         store.skip(connection, pid, "router", "1.2", "phone", "2026-12-17")
     refreshed = client.get(links[0]).text
-    assert 'aria-label="Devices behind"' not in refreshed and "Nothing is behind" in refreshed
+    assert 'aria-label="Devices behind"' not in refreshed and "1 skipped" in refreshed
     assert 'aria-label="Skipped versions"' in refreshed and "phone" in refreshed
     for page in (updates, refreshed, client.get("/?edit=1").text):
         assert page.count('data-runs-panel="readings"') == 1
