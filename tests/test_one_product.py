@@ -225,7 +225,8 @@ def test_notes_that_fail_for_one_version_are_written_for_the_others(
 
 def test_half_a_character_in_a_document_or_an_answer_is_escaped(env, monkeypatch):  # noqa: F811
     s, db = noted(env, monkeypatch, "Router")
-    monkeypatch.setattr(notes, "_doc_text", lambda _name, _raw: f"1.0 fixes the {HALF} fan")
+    read = {"texts": [["notes.txt", f"1.0 fixes the {HALF} fan"]], "error": None}
+    monkeypatch.setattr(notes, "_read_apart", lambda _path, _label: json.dumps(read).encode())
 
     def ask(_db, _model, prompt, *_a, **_k):
         assert ESCAPED in prompt and prompt.encode()

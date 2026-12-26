@@ -3,34 +3,46 @@
 The self-hosted model is asked once per version for the changes, each with the words it read
 them from; a change whose words are not in the texts is dropped, so a note is never the model's
 own. The texts are kept with the notes so a person can check them. Documents are read from the
-archive in memory: nothing is unpacked to disk, and nothing in a file runs.
+archive in memory, by ``documents`` in a process of its own: nothing is unpacked to disk, and
+nothing in a file runs.
 """
 
 from __future__ import annotations
 
-import io
 import json
 import logging
+import os
 import re
+import subprocess
+import sys
+import threading
 import time
-import zipfile
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 from fieldkit import llm_cache, runs
 from fieldkit.db import DB
 from fieldkit.llm import LLM
 
 from . import files, sources
+from .documents import TEXT_LIMIT, TOTAL_LIMIT
 
 log = logging.getLogger(__name__)
 
 SOURCE = "Release notes"
-DOCS = (".txt", ".md", ".htm", ".html", ".pdf", ".rtf")
-MEMBER_LIMIT = 8 * 1024**2  # a release-notes PDF is well under this; a bigger member is not one
-PDF_PAGES = 40
-TEXT_LIMIT = 12_000  # per text: the model's context is shared by every text of the version
-TOTAL_LIMIT = 30_000
 WINDOW = 2_500  # characters either side of the version on the vendor page
+READER = (sys.executable, "-m", "firmwatch.documents")
+DEADLINE = 120  # seconds the reader has for one file; a check waits for it
+OUTPUT_LIMIT = 1024**2  # bytes; the reader's own limits keep what it writes under this
+# What Python needs to start. The app's settings are not passed on: the reader uses none.
+READER_ENV = (
+    "HOME",
+    "LANG",
+    "LC_ALL",
+    "LD_LIBRARY_PATH",
+    "PATH",
+    "PYTHONDONTWRITEBYTECODE",
+    "PYTHONPATH",
+)
 
 SYSTEM = (
     "You read firmware release notes. You use only the texts given, and you copy quotes"
@@ -59,40 +71,45 @@ def _norm(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip().lower()
 
 
-def _doc_text(name: str, raw: bytes) -> str:
-    low = name.lower()
-    if low.endswith(".pdf"):
-        from pypdf import PdfReader  # pylint: disable=import-outside-toplevel
-
-        pages = PdfReader(io.BytesIO(raw)).pages[:PDF_PAGES]
-        return "\n".join(p.extract_text() or "" for p in pages)
-    text = raw.decode("utf-8", "replace")
-    return sources.page_text(text) if low.endswith((".htm", ".html")) else text
-
-
-def _is_doc(name: str) -> bool:
-    low = PurePosixPath(name).name.lower()
-    return low.endswith(DOCS) or any(w in low for w in ("readme", "release", "changelog"))
+def _read_apart(path: Path, label: str) -> bytes:
+    """What the reader process wrote about one file. ``ValueError`` when it did not end well: an
+    exit code, a kill, the deadline or too much output."""
+    with subprocess.Popen(
+        [*READER, str(path.absolute()), label],
+        cwd=Path(__file__).parent.parent,
+        env={name: os.environ[name] for name in READER_ENV if name in os.environ},
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    ) as child:
+        timer = threading.Timer(DEADLINE, child.kill)  # ends the read and the wait below
+        try:
+            timer.start()
+            out = child.stdout.read(OUTPUT_LIMIT + 1) if child.stdout else b""
+            if len(out) > OUTPUT_LIMIT:
+                raise ValueError("the reader wrote too much")
+            code = child.wait()
+        finally:
+            timer.cancel()
+            child.kill()
+    if code:
+        raise ValueError(f"the reader ended with {code}")  # negative: the signal that ended it
+    return out
 
 
 def archive_texts(path: Path, label: str) -> list[tuple[str, str]]:
-    """The documents in a kept file: the file itself when it is one, else a zip's members
-    (a self-extracting .exe is often a zip). Members read in memory, bounded in size."""
-    found = []
+    """The documents in a kept file, read in a process with bounded memory and time. A reader that
+    fails gives none, like a file that holds none: the version's notes are written either way, and
+    the file is not opened at every check. One that cannot be started raises, so that is tried
+    again."""
     try:
-        if _is_doc(path.name) and path.stat().st_size <= MEMBER_LIMIT:
-            found.append((label, _doc_text(path.name, path.read_bytes())))
-        elif zipfile.is_zipfile(path):
-            with zipfile.ZipFile(path) as z:
-                for info in z.infolist():
-                    if info.is_dir() or info.file_size > MEMBER_LIMIT or not _is_doc(info.filename):
-                        continue
-                    found.append(
-                        (f"{label} › {info.filename}", _doc_text(info.filename, z.read(info)))
-                    )
-    except Exception as e:  # pylint: disable=broad-exception-caught
-        log.warning("notes: %s unreadable: %s", label, type(e).__name__)
-    return [(n, storable(t.strip())[:TEXT_LIMIT]) for n, t in found if t.strip()]
+        read = json.loads(_read_apart(path, label))
+        if read["error"]:
+            log.warning("notes: %s unreadable: %s", label, read["error"])
+        return [(str(name), storable(str(text))[:TEXT_LIMIT]) for name, text in read["texts"]]
+    except (KeyError, RecursionError, TypeError, ValueError) as e:
+        log.warning("notes: %s gave no documents: %s", label, e)
+        return []
 
 
 def vendor_text(url: str, version: str) -> str:
