@@ -10,7 +10,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from fieldkit import runs
+from fieldkit import runs, scheduler
 from firmwatch import db as store
 from firmwatch import files, status, sweep, versions
 from firmwatch.web import create_app, phone
@@ -516,3 +516,30 @@ def test_a_new_check_never_certifies_old_devices(env, monkeypatch):  # noqa: F81
     old = client.get("/api/v1/updates").json()
     assert not old["behind"] and old["coverage"]["tone"] == "bad"
     assert client.get("/api/v1/updates").json()["devices_behind"] == 1
+
+
+def test_a_check_covers_only_its_own_slot(env, monkeypatch):  # noqa: F811
+    s, db, state = env
+    bmc(db)
+    state["latest"]["Board X BMC"] = "1.1"
+    state["installed"]["fw_info"] = {"host-a": "1.1"}
+    client = TestClient(create_app(s, db), base_url="https://firmwatch.example.test")
+    sweep.run(db, s)
+    db.run("UPDATE runs SET finished = '2026-01-01 06:00:04'")
+    missed = scheduler.missed
+    at = runs.parse("2026-01-02 06:00:06")
+    monkeypatch.setattr(scheduler, "missed", lambda expr, tz, last: missed(expr, tz, last, at))
+
+    def check():
+        return client.get("/api/v1/updates").json()["coverage"]
+
+    assert "overdue" in check()["title"]
+    with runs.only(db):
+        runs.start(db)
+        assert check()["title"] == "Checking firmware"
+        db.run("UPDATE products SET devices_error = 'no answer'")
+        assert "missing" in check()["title"]
+        db.run("UPDATE runs SET finished = '2025-12-31 06:00:04' WHERE id = 1")
+        assert "overdue" in check()["title"]
+        db.run("UPDATE runs SET alerts = 'failed to send' WHERE id = 1")
+        assert check()["tone"] == "bad" and "alert" in check()["title"]

@@ -3,6 +3,7 @@ plain form post that checks it came from these pages and answers 303."""
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import threading
 import time
@@ -430,20 +431,37 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
 def _updates(db: DB, s: Settings) -> tuple[list[status.Product], dict]:
     """Read the check before its products. A check finishing during the device reads
     must never certify that older list with its newly successful result."""
-    query = f"SELECT status, ({sweep.DELIVERED}) AS delivered FROM runs ORDER BY id DESC LIMIT 2"
+    query = f"SELECT status, alerts, ({sweep.DELIVERED}) AS delivered FROM runs ORDER BY id DESC LIMIT 2"
     recent = db.all(query)
     running = bool(recent and recent[0]["status"] == "running")
-    if running and not runs.busy(db):
-        # The check may have finished since the first query.
-        recent, running = db.all(query), False
+    if running:
+        busy = runs.busy(db)
+        # A run can finish even before its lock is released.
+        recent = db.all(query)
+        running = bool(busy and recent and recent[0]["status"] == "running")
     latest = next(iter(recent[1:] if running else recent), None)
     last = runs.last_success(db, sweep.DELIVERED)
+    failure = ""
+    if latest and not latest["delivered"]:
+        failure = (
+            "An alert from the last check failed to send"
+            if (latest["alerts"] or "").startswith("failed")
+            else "The last check did not finish successfully"
+        )
     prods = status.products(db)
-    return prods, _coverage(s, prods, bool(latest and not latest["delivered"]), running, last)
+    return prods, _coverage(s, prods, failure, running, last)
+
+
+def _overdue(s: Settings, last: float, running: bool) -> bool:
+    # A check in progress can account for its own slot but not for earlier missed ones.
+    if running:
+        since = dt.datetime.fromtimestamp(last, dt.timezone.utc)
+        last = scheduler.next_time(s.schedule, s.common.timezone, since).timestamp()
+    return scheduler.missed(s.schedule, s.common.timezone, last)
 
 
 def _coverage(
-    s: Settings, prods: list[status.Product], failed: bool, running: bool, last: float
+    s: Settings, prods: list[status.Product], failure: str, running: bool, last: float
 ) -> dict:
     """Compare the whole fleet, including devices that do not appear in Updates."""
     if not prods:
@@ -482,11 +500,11 @@ def _coverage(
     if by_eye:
         noun = "product needs" if by_eye == 1 else "products need"
         text += f" {by_eye} {noun} a manual vendor check."
-    if running and (failed or last):
+    if running and (failure or last):
         text = "Check in progress. " + text
-    if failed:
+    if failure:
         return api.coverage(
-            "The last check did not finish successfully",
+            failure,
             tone="bad",
             text=text,
             last_success=last,
@@ -495,7 +513,7 @@ def _coverage(
     if not last:
         title = "Checking firmware" if running else "Waiting for the first check"
         return api.coverage(title, tone="plain", text=text, action=checks)
-    if scheduler.missed(s.schedule, s.common.timezone, last):
+    if _overdue(s, last, running):
         return api.coverage(
             "A firmware check is overdue", tone="warn", text=text, last_success=last, action=checks
         )
