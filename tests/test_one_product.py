@@ -1,0 +1,224 @@
+"""One product's odd answer or slow download does not hold back the other products' alerts or
+notes. Every device and product here is invented."""
+
+# pylint: disable=redefined-outer-name  # pytest fixtures
+
+import json
+import threading
+
+import pytest
+from fastapi.testclient import TestClient
+from firmwatch import config
+from firmwatch import db as store
+from firmwatch import files, notes, sources, status, sweep
+from firmwatch.web import create_app
+from test_app import BASE, env, product, vendor  # noqa: F401  # pylint: disable=unused-import
+
+READ = sources.read  # the real one: ``env`` replaces it
+HALF = "\ud800"  # half of a two-part character: JSON can carry it, UTF-8 cannot
+ESCAPED = "\\ud800"
+FEED = "https://nas.example/train/manifest.json"
+TRAINS = "https://nas.example/trains_v2.json"
+ROUTER = "https://router.example/feed"
+FILE = "https://dl.router.example/{version}.npk"
+
+
+def router(db, **given):
+    """A product read by its RouterOS feed, with a typed version that is behind."""
+    given = {"reader": "mikrotik", "url": ROUTER, "installed": "7.0"} | given
+    return store.add(db, product(name="Router", **given))
+
+
+def serve(monkeypatch, pages):
+    """The real readers over ``pages``, by address."""
+    monkeypatch.setattr(sources, "read", READ)
+    monkeypatch.setattr(sources, "fetch", lambda url: pages[url])
+
+
+def recorded(db, run_id):
+    return db.one("SELECT * FROM runs WHERE id = ?", run_id)
+
+
+def test_a_version_no_database_takes_fails_its_own_product_only(env, monkeypatch):  # noqa: F811
+    s, db, state = env
+    store.add(db, product(name="Appliance", reader="truenas", url=FEED, scheme="release"))
+    router(db)
+    pages = {FEED: '{"version": "25.10.1"}', ROUTER: "7.1 1795173070"}
+    serve(monkeypatch, pages)
+    sweep.run(db, s)
+    assert state["pushed"] == []  # the baseline
+    pages |= {FEED: json.dumps({"version": HALF}), ROUTER: "7.2 1795173070"}
+    run_id = sweep.run(db, s)
+    assert state["pushed"] == ["New firmware: Router"]
+    assert recorded(db, run_id)["status"] == "partial"
+    appliance = status.products(db)[0]
+    assert appliance.row["latest"] == "25.10.1" and appliance.state == "failed"
+
+
+def test_a_failure_that_quotes_the_feed_is_stored_and_shown(env, monkeypatch):  # noqa: F811
+    s, db, state = env
+    store.add(db, product(name="Appliance", reader="truenas-next", url=TRAINS, scheme="release"))
+    router(db)
+    train = HALF + "x" * 5000
+    listed = {"trains": {train: {"description": "Train 27"}}}
+    pages = {
+        TRAINS: json.dumps(listed),
+        f"https://nas.example/{train}/releases.json": "[]",
+        ROUTER: "7.1 1795173070",
+    }
+    serve(monkeypatch, pages)
+    sweep.run(db, s)
+    pages[ROUTER] = "7.2 1795173070"
+    run_id = sweep.run(db, s)
+    assert state["pushed"] == ["New firmware: Router"]
+    why = status.products(db)[0].row["error"]
+    assert why.startswith(f"no release listed for {ESCAPED}x") and len(why) == sweep.REASON
+    source = db.one("SELECT error FROM run_sources WHERE run_id = ? AND name = 'Appliance'", run_id)
+    assert source["error"] == why
+    page = TestClient(create_app(s, db), base_url=BASE).get("/")
+    assert page.status_code == 200 and ESCAPED in page.text
+
+
+def test_a_file_failure_that_quotes_the_address_is_stored(env, monkeypatch):  # noqa: F811
+    s, db, state = env
+    pid = router(db, file=FILE)
+    state["latest"]["Router"] = "7.1"
+
+    def refused(*_a):
+        raise ValueError(f"netloc '{HALF}.example' is not valid")
+
+    monkeypatch.setattr(sweep.files, "fetch", refused)
+    run_id = sweep.run(db, s)
+    assert recorded(db, run_id)["error"] is None
+    why = db.one("SELECT file_error FROM products WHERE id = ?", pid)["file_error"]
+    assert why == f"netloc '{ESCAPED}.example' is not valid"
+
+
+def test_a_download_that_does_not_end_does_not_hold_the_alert(env, monkeypatch):  # noqa: F811
+    s, db, state = env
+    pid = router(db, file=FILE)
+    monkeypatch.setattr(sweep.files, "fetch", lambda *_a: 1)
+    state["latest"]["Router"] = "7.1"
+    sweep.run(db, s)  # the baseline
+    asked, end = threading.Event(), threading.Event()
+
+    def slow(*_a):
+        asked.set()
+        end.wait(30)
+        return 1
+
+    monkeypatch.setattr(sweep.files, "fetch", slow)
+    state["latest"]["Router"] = "7.2"
+    check = threading.Thread(target=sweep.run, args=(db, s))
+    check.start()
+    try:
+        assert asked.wait(10)
+        assert state["pushed"] == ["New firmware: Router"]  # while the download still runs
+        alerted = db.one("SELECT alerted FROM products WHERE id = ?", pid)["alerted"]
+        assert alerted == "7.2"
+        assert sweep.run(db, s) == 0  # the lock still covers the download
+    finally:
+        end.set()
+        check.join(10)
+    assert not check.is_alive()
+    assert sweep.run(db, s) > 0
+    assert state["pushed"] == ["New firmware: Router"]
+
+
+def test_a_check_stopped_in_its_download_does_not_alert_again(env, monkeypatch):  # noqa: F811
+    s, db, state = env
+    router(db, file=FILE)
+    monkeypatch.setattr(sweep.files, "fetch", lambda *_a: 1)
+    state["latest"]["Router"] = "7.1"
+    sweep.run(db, s)
+
+    def stopped(*_a):
+        raise SystemExit
+
+    monkeypatch.setattr(sweep.files, "fetch", stopped)
+    state["latest"]["Router"] = "7.2"
+    with pytest.raises(SystemExit):
+        sweep.run(db, s)
+    monkeypatch.setattr(sweep.files, "fetch", lambda *_a: 1)
+    sweep.run(db, s)
+    assert state["pushed"] == ["New firmware: Router"]
+
+
+def test_the_alert_says_what_is_kept_when_it_goes_out(env, vendor, monkeypatch):  # noqa: F811
+    s, db, state = env
+    served, _ = vendor
+    router(db, file=FILE)
+    for version in ("7.1", "7.2"):
+        served[FILE.replace("{version}", version)] = (b"fw",)
+    state["latest"]["Router"] = "7.1"
+    sweep.run(db, s)
+    said, answers = [], iter(["failed: ConnectionError", "sent"])
+
+    def push(_urls, _title, body, *_a, **_k):
+        said.append(body)
+        return next(answers)
+
+    monkeypatch.setattr(sweep.notify, "send", push)
+    state["latest"]["Router"] = "7.2"
+    sweep.run(db, s)  # refused by the channel, and the file is fetched after it
+    sweep.run(db, s)
+    assert said == [
+        "7.2 · 1 behind, oldest 7.0 · no file kept yet",
+        "7.2 · 1 behind, oldest 7.0 · file kept",
+    ]
+
+
+def noted(env, monkeypatch, *names):  # noqa: F811
+    """Products with one kept document each, and the model on."""
+    _, db, state = env
+    monkeypatch.setenv("FIRMWATCH_LLM_URL", "http://llm.example.test/v1")
+    s = config.load()
+    monkeypatch.setattr(notes.sources, "fetch", lambda _url: "")
+    for name in names:
+        pid = store.add(db, product(name=name, reader="mikrotik", url=ROUTER))
+        state["latest"][name] = "1.0"
+        p = db.one("SELECT * FROM products WHERE id = ?", pid)
+        text = b"1.0 fixes the fan"
+        files.save(db, s.common.db_path.parent, p, "1.0", "notes.txt", "upload", [text])
+    return s, db
+
+
+def test_notes_that_fail_for_one_version_are_written_for_the_others(
+    env, monkeypatch, caplog  # noqa: F811
+):
+    s, db = noted(env, monkeypatch, "Appliance", "Router")
+
+    def ask(_db, _model, prompt, *_a, **_k):
+        if "Appliance" in prompt:
+            raise KeyError("a mistake in this app")
+        return {"changes": [{"change": "Quieter fan.", "quote": "fixes the fan"}]}
+
+    monkeypatch.setattr(notes.llm_cache, "ask", ask)
+    run_id = sweep.run(db, s)
+    [(key, got)] = notes.for_page(db).items()
+    router_id = db.one("SELECT id FROM products WHERE name = 'Router'")["id"]
+    assert key == (router_id, "1.0") and got["changes"][0]["change"] == "Quieter fan."
+    source = db.one("SELECT * FROM run_sources WHERE run_id = ? AND name = ?", run_id, notes.SOURCE)
+    assert (source["count"], source["error"]) == (1, "no notes for Appliance 1.0")
+    assert recorded(db, run_id)["status"] == "partial"
+    # the log has the error in full, so a mistake in the app is found
+    assert "notes: Appliance 1.0 failed" in caplog.text and "a mistake in this app" in caplog.text
+
+
+def test_half_a_character_in_a_document_or_an_answer_is_escaped(env, monkeypatch):  # noqa: F811
+    s, db = noted(env, monkeypatch, "Router")
+    monkeypatch.setattr(notes, "_doc_text", lambda _name, _raw: f"1.0 fixes the {HALF} fan")
+
+    def ask(_db, _model, prompt, *_a, **_k):
+        assert ESCAPED in prompt and prompt.encode()
+        return {"changes": [{"change": f"Quieter {HALF} fan.", "quote": f"the {HALF} fan"}]}
+
+    monkeypatch.setattr(notes.llm_cache, "ask", ask)
+    sweep.run(db, s)
+    [got] = notes.for_page(db).values()
+    assert got["changes"] == [
+        {"change": f"Quieter {ESCAPED} fan.", "quote": f"the {ESCAPED} fan"},
+    ]
+    assert got["texts"][0]["text"] == f"1.0 fixes the {ESCAPED} fan"
+    page = TestClient(create_app(s, db), base_url=BASE).get("/files")
+    assert page.status_code == 200 and f"Quieter {ESCAPED} fan." in page.text

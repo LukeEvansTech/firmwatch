@@ -49,6 +49,12 @@ Answer with JSON only: {{"changes": [{{"change": "...", "quote": "..."}}]}}
 {texts}"""
 
 
+def storable(s: str) -> str:
+    """``s`` with each character that UTF-8 cannot encode (half of a surrogate pair) written as
+    its escape, so the database, the model and a page all take it."""
+    return s.encode("utf-8", "backslashreplace").decode()
+
+
 def _norm(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip().lower()
 
@@ -86,7 +92,7 @@ def archive_texts(path: Path, label: str) -> list[tuple[str, str]]:
                     )
     except Exception as e:  # pylint: disable=broad-exception-caught
         log.warning("notes: %s unreadable: %s", label, type(e).__name__)
-    return [(n, t.strip()[:TEXT_LIMIT]) for n, t in found if t.strip()]
+    return [(n, storable(t.strip())[:TEXT_LIMIT]) for n, t in found if t.strip()]
 
 
 def vendor_text(url: str, version: str) -> str:
@@ -142,7 +148,8 @@ def verified(answer: dict, texts: list[tuple[str, str]]) -> list[dict]:
     for c in answer.get("changes") or []:
         if not isinstance(c, dict):
             continue
-        change, quote = str(c.get("change") or "").strip(), str(c.get("quote") or "").strip()
+        change = storable(str(c.get("change") or "")).strip()
+        quote = storable(str(c.get("quote") or "")).strip()
         if change and quote and _norm(quote) in seen:
             out.append({"change": change, "quote": quote})
     return out
@@ -183,7 +190,8 @@ def write(db: DB, model: LLM, data: Path, p, version: str) -> bool:
 
 
 def run(db: DB, model: LLM, data: Path, run_id: int) -> None:
-    """Notes for every kept version that has none yet."""
+    """Notes for every kept version that has none yet. A version that fails is logged and tried
+    again at the next check; the others go on."""
     if not model.on:
         return
     rows = db.all(
@@ -195,11 +203,16 @@ def run(db: DB, model: LLM, data: Path, run_id: int) -> None:
         return
     started, made, failed = time.monotonic(), 0, []
     for p in rows:
-        if write(db, model, data, p, p["kept"]):
+        try:
+            done = write(db, model, data, p, p["kept"])
+        except Exception:  # pylint: disable=broad-exception-caught
+            log.exception("notes: %s %s failed", p["name"], p["kept"])
+            done = False
+        if done:
             made += 1
         else:
             failed.append(f"{p['name']} {p['kept']}")
-    error = f"no answer for {', '.join(failed)}" if failed else None
+    error = f"no notes for {', '.join(failed)}" if failed else None
     seconds = time.monotonic() - started
     if failed and not made:
         runs.source(db, run_id, SOURCE, error=error, seconds=seconds)
