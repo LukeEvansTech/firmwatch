@@ -157,6 +157,9 @@ NVIDIA = re.compile(
     r"(https://downloaders\.azurewebsites\.net/downloaders/\w+_downloader/)(?:\w+\.html)?"
 )
 _NVIDIA_TRIES = 5  # a new release may leave a card out: look this many versions back
+# A file's address as the API gives it: https and printable ASCII with no space, so that it can
+# always be stored with the file and shown on the page.
+_NVIDIA_FILE = re.compile(r"https://[!-~]{1,2000}")
 
 
 def _nvidia(page: str, **form: str):
@@ -221,6 +224,8 @@ def nvidia_file(page: str, part: str, version: str) -> tuple[str, str]:
         raise ValueError("NVIDIA's downloader answered in a new shape") from e
     if not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise ValueError("NVIDIA gives no SHA-256 for the file")
+    if not isinstance(url, str) or not _NVIDIA_FILE.fullmatch(url):
+        raise ValueError("NVIDIA gives no plain https address for the file")
     return url, digest
 
 

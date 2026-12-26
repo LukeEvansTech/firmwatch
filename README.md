@@ -27,7 +27,8 @@ Once a day, for each product:
    never run or flashed, and can be downloaded from the Files page. Nothing is pruned; a wrong
    file can be deleted there by hand. Supermicro Download buttons are supported: use a filename
    pattern such as `BMC_.*{version}` and Firmwatch resolves the matching button's item ID.
-   NVIDIA's downloader gives the file and its SHA-256; a file that does not match is not kept.
+   NVIDIA's downloader gives the file and its SHA-256; a file that does not match is not kept,
+   and an address that is not a plain `https` one is not used.
 4. **Alert** once per new version per product, when a device may need it: one Pushover alert
    per product and one mail per check, listing the new releases and then what is still
    outstanding. A check that reads no vendor's version sends one quiet "Problem: the check
