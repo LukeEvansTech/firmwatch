@@ -276,6 +276,15 @@ def _due(db: DB) -> list[status.Product]:
     return due
 
 
+def _file_fact(p: dict, kept: bool) -> str:
+    """What an alert says about the file of the latest version. The check fetches the file after
+    the alerts, so a new release has one only by an upload or from a check whose alert did not
+    go. "yet" only for a product the check fetches a file for, as ``_files`` selects them."""
+    if kept:
+        return "file kept"
+    return "no file kept yet" if p["file"] or p["reader"] == "nvidia" else "no file kept"
+
+
 def deliver(db: DB, s: Settings, due: list[status.Product]) -> str:
     """Mail the check's new releases, then one alert per product; 'nothing new', 'off', a
     summary of what went, or 'failed: ...' when any send failed. A release is handled once
@@ -297,9 +306,7 @@ def deliver(db: DB, s: Settings, due: list[status.Product]) -> str:
         kept = db.one(
             "SELECT 1 FROM files WHERE product_id = ? AND version = ?", p["id"], p["latest"]
         )
-        # The check fetches the file after the alerts, so a new release has one only by an upload
-        # or from a check whose alert did not go.
-        facts.append("file kept" if kept else "no file kept yet")
+        facts.append(_file_fact(p, bool(kept)))
         title, body, button = notify.compose("New firmware", p["name"], facts, "release")
         # one call for the alert channel, the phone and the history; a tap opens the product,
         # and a later release of the same product replaces this alert on the phone

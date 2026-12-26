@@ -168,6 +168,23 @@ def test_the_alert_says_what_is_kept_when_it_goes_out(env, vendor, monkeypatch):
     ]
 
 
+def test_the_alert_says_yet_only_where_the_check_fetches_a_file(env, monkeypatch):  # noqa: F811
+    s, db, state = env
+    router(db)  # no file address: the check never fetches a file for it
+    state["latest"]["Router"] = "7.1"
+    sweep.run(db, s)
+    said = []
+
+    def push(_urls, _title, body, *_a, **_k):
+        said.append(body)
+        return "sent"
+
+    monkeypatch.setattr(sweep.notify, "send", push)
+    state["latest"]["Router"] = "7.2"
+    sweep.run(db, s)
+    assert said == ["7.2 · 1 behind, oldest 7.0 · no file kept"]
+
+
 def noted(env, monkeypatch, *names):  # noqa: F811
     """Products with one kept document each, and the model on."""
     _, db, state = env
