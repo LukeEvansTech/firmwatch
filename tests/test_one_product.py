@@ -195,9 +195,10 @@ def test_notes_that_fail_for_one_version_are_written_for_the_others(
 
     monkeypatch.setattr(notes.llm_cache, "ask", ask)
     run_id = sweep.run(db, s)
-    [(key, got)] = notes.for_page(db).items()
     router_id = db.one("SELECT id FROM products WHERE name = 'Router'")["id"]
-    assert key == (router_id, "1.0") and got["changes"][0]["change"] == "Quieter fan."
+    got = notes.for_page(db)
+    assert list(got) == [(router_id, "1.0")]
+    assert got[router_id, "1.0"]["changes"][0]["change"] == "Quieter fan."
     source = db.one("SELECT * FROM run_sources WHERE run_id = ? AND name = ?", run_id, notes.SOURCE)
     assert (source["count"], source["error"]) == (1, "no notes for Appliance 1.0")
     assert recorded(db, run_id)["status"] == "partial"
@@ -215,7 +216,7 @@ def test_half_a_character_in_a_document_or_an_answer_is_escaped(env, monkeypatch
 
     monkeypatch.setattr(notes.llm_cache, "ask", ask)
     sweep.run(db, s)
-    [got] = notes.for_page(db).values()
+    got = notes.for_page(db)[db.one("SELECT id FROM products")["id"], "1.0"]
     assert got["changes"] == [
         {"change": f"Quieter {ESCAPED} fan.", "quote": f"the {ESCAPED} fan"},
     ]
