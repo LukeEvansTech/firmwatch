@@ -1,6 +1,6 @@
 """Firmwatch command line.
 
-python -m firmwatch serve                 # pages on :8080 plus the scheduled check
+python -m firmwatch serve                 # pages on 127.0.0.1:8080 plus the scheduled check
 python -m firmwatch check [--no-notify]   # one check now
 python -m firmwatch import FILE.json      # add products from a list; existing names are skipped
 python -m firmwatch devices [PRODUCT]     # each device: installed, latest and state, as the Devices page shows them
@@ -12,7 +12,6 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-import logging
 import os
 import sys
 
@@ -20,8 +19,6 @@ from fieldkit import logs, push, runs
 
 from . import config, status, sweep
 from .db import FIELDS, Refused, add, open_db
-
-log = logging.getLogger(__name__)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -44,14 +41,7 @@ def main(argv: list[str] | None = None) -> int:
 
         app = create_app(s, db, start_scheduler=True)
         port = int(os.environ.get("PORT", "8080"))
-        host = "0.0.0.0" if s.hosts else "127.0.0.1"  # nosec B104
-        if not s.hosts:
-            log.info(
-                "listening on %s only: set FIRMWATCH_PUBLIC_URL or FIRMWATCH_ALLOWED_HOSTS "
-                "to listen on all interfaces",
-                host,
-            )
-        uvicorn.run(app, host=host, port=port, log_config=None)
+        uvicorn.run(app, host=s.bind_address, port=port, log_config=None)
         return 0
     if a.cmd == "push-test":
         print(push.report(push.test(db, s.common)))
