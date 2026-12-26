@@ -649,8 +649,8 @@ def test_a_version_set_by_hand_holds_only_while_the_source_reads_the_old_one(env
     check(db, s)
     [d] = status.products(db)[0].devices
     assert (d.installed, d.state, d.by_hand) == ("1.0.5", "behind", "")
-    client.post(f"/products/{pid}/installed/undo", data={"device": "host-a disk0"})
-    assert not db.all("SELECT * FROM corrections")
+    old = client.post(f"/products/{pid}/installed/undo", data={"device": "host-a disk0"})
+    assert old.status_code == 409
 
 
 def test_the_latest_version_can_come_from_a_prometheus_label(env, monkeypatch):
