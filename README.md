@@ -63,6 +63,7 @@ the same gateway as the pages.
 | `FIRMWATCH_TZ`                                                    | `Europe/London`      | Time zone of the schedule                                       |
 | `FIRMWATCH_PROMETHEUS_URL`                                        | none                 | Prometheus to read installed versions from                      |
 | `FIRMWATCH_PUBLIC_URL`, `FIRMWATCH_ALLOWED_HOSTS`                 | none                 | Hostnames the pages answer to; with neither, only this machine  |
+| `FIRMWATCH_BIND`                                                  | `127.0.0.1`          | Address `serve` listens on; the container image sets `0.0.0.0`  |
 | `FIRMWATCH_SMTP_HOST`, `FIRMWATCH_MAIL_FROM`, `FIRMWATCH_MAIL_TO` | none                 | The mail; off when unset                                        |
 | `FIRMWATCH_LLM_URL`, `FIRMWATCH_LLM_KEY`, `FIRMWATCH_LLM_MODEL`   | none, none, `claude` | The model for release notes (OpenAI-compatible); off when unset |
 | `APPRISE_URLS`                                                    | none                 | Alert channels (Pushover); off when unset                       |
@@ -85,3 +86,7 @@ python -m firmwatch serve
 python -m firmwatch push-test              # one test alert to every phone signed up
 python -m firmwatch push-forget a1b2c3d4   # remove the one phone whose token starts with that
 ```
+
+`serve` listens on this machine only (`127.0.0.1`) unless `FIRMWATCH_BIND` names another address;
+the container image sets `0.0.0.0`. The app has no sign-in of its own, so anything but this machine
+needs a gateway in front that signs people in.
