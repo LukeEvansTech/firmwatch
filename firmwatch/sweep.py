@@ -32,6 +32,7 @@ ENV = Environment(
 ITEMS = ("item", "items")  # what a run counts: versions and devices read
 INSTALLED = "Installed versions"
 FILES = "Files"
+REASON = 200  # characters kept of why a read failed
 # Prometheus is ours and cheap to ask; the vendors are asked once a day.
 INSTALLED_SCHEDULE = "*/15 * * * *"
 # A check counts only when it read a latest version and none of its alerts failed: installed
@@ -44,7 +45,8 @@ DELIVERED = (
 
 
 def reason(e: Exception) -> str:
-    """Why a read failed, safe to store and show: never a URL, a query or a credential."""
+    """Why a read failed, safe to store and show: never a URL, a query or a credential, and
+    whatever a vendor's words in it hold, short text the database takes."""
     if isinstance(e, urllib.error.HTTPError):
         refused = ", the vendor refused the read" if e.code in (401, 403) else ""
         return f"HTTP {e.code}{refused}"
@@ -54,7 +56,8 @@ def reason(e: Exception) -> str:
             return "could not connect: the site's certificate is not trusted here"
         return f"could not connect ({type(why).__name__})"
     if isinstance(e, (ValueError, net.RequestError)):
-        return str(e)  # written by this app or by fieldkit: method, host and reason only
+        # written by this app or by fieldkit: method, host and reason only
+        return notes.storable(str(e))[:REASON]
     return type(e).__name__
 
 
@@ -70,9 +73,10 @@ def _run(db: DB, s: Settings, trigger: str, notify_on: bool) -> int:
         rows = db.all("SELECT * FROM products ORDER BY name")  # read under the lock
         vendors = [_latest(db, s, run_id, p) for p in rows if p["reader"] != "none"]
         _installed(db, s, run_id, [p for p in rows if p["query"]])
-        _files(db, s, run_id)
         result = deliver(db, s, _due(db)) if notify_on else "off"
-        # After the alerts: the model is slow, and a release should not wait on its notes.
+        # After the alerts: a download and the model can be slow, and a release should not wait
+        # on its file or its notes.
+        _files(db, s, run_id)
         c = s.common
         notes.run(db, LLM(c.llm_url, c.llm_key, c.llm_model), s.common.db_path.parent, run_id)
         # Installed versions alone are not a check of the vendors, so this run failed.
@@ -272,6 +276,15 @@ def _due(db: DB) -> list[status.Product]:
     return due
 
 
+def _file_fact(p: dict, kept: bool) -> str:
+    """What an alert says about the file of the latest version. The check fetches the file after
+    the alerts, so a new release has one only by an upload or from a check whose alert did not
+    go. "yet" only for a product the check fetches a file for, as ``_files`` selects them."""
+    if kept:
+        return "file kept"
+    return "no file kept yet" if p["file"] or p["reader"] == "nvidia" else "no file kept"
+
+
 def deliver(db: DB, s: Settings, due: list[status.Product]) -> str:
     """Mail the check's new releases, then one alert per product; 'nothing new', 'off', a
     summary of what went, or 'failed: ...' when any send failed. A release is handled once
@@ -293,7 +306,7 @@ def deliver(db: DB, s: Settings, due: list[status.Product]) -> str:
         kept = db.one(
             "SELECT 1 FROM files WHERE product_id = ? AND version = ?", p["id"], p["latest"]
         )
-        facts.append("file kept" if kept else "no file kept")
+        facts.append(_file_fact(p, bool(kept)))
         title, body, button = notify.compose("New firmware", p["name"], facts, "release")
         # one call for the alert channel, the phone and the history; a tap opens the product,
         # and a later release of the same product replaces this alert on the phone
