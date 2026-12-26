@@ -148,7 +148,8 @@
               <input type="hidden" name="seen" value="{{ p.row['instance'] }}:{{ p.row['rev'] }}" />
               <input type="hidden" name="reads" value="{{ d.reads }}" />
               <input type="hidden" name="installed" value="{{ d.installed }}" />
-              <input type="hidden" name="by_hand" value="{{ d.by_hand }}" />
+              <input type="hidden" name="by_hand" value="{{ d.by_hand | urlencode }}" />
+              <input type="hidden" name="saved" value="{{ d.saved }}" />
               {{ fkp.button("Use the source again") }}
             </form>
           </td>

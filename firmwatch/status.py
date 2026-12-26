@@ -49,6 +49,7 @@ class Device:
     state: str
     skip_instance: str = ""
     skip: str = ""  # why this device is not getting the latest version, when a person said so
+    saved: str = ""
     by_hand: str = ""  # why the installed version was set by hand over what the source reads
     reads: str = ""  # what the source reads, when the installed version was set by hand
 
@@ -111,7 +112,7 @@ def product(db: DB, row) -> Product:
     fixed = {
         r["device"]: r
         for r in db.all(
-            "SELECT device, reads, installed, reason FROM corrections WHERE product_id = ?",
+            "SELECT device, reads, installed, reason, saved FROM corrections WHERE product_id = ?",
             row["id"],
         )
     }
@@ -120,7 +121,7 @@ def product(db: DB, row) -> Product:
         c = fixed.get(n)
         if c is not None and c["reads"] == v:  # lapses once the source reads anything else
             s = _device(row, c["installed"], stale)
-            d = Device(n, c["installed"], s, by_hand=c["reason"], reads=v)
+            d = Device(n, c["installed"], s, by_hand=c["reason"], reads=v, saved=c["saved"])
         else:
             d = Device(n, v, _device(row, v, stale))
             s = d.state
@@ -147,6 +148,8 @@ def by_hand(prods: list[Product]) -> list[tuple[Product, Device]]:
 
 def by_id(db: DB, product_id: int) -> Product | None:
     """The same evaluation as the list, for a single product."""
+    if not 0 < product_id < 2**63:
+        return None
     row = db.one("SELECT * FROM products WHERE id = ?", product_id)
     return product(db, row) if row else None
 

@@ -9,7 +9,7 @@ import time
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
@@ -134,12 +134,13 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
         reads: str = Form(""),
         installed: str = Form(""),
         by_hand: str = Form(""),
+        saved: str = Form(""),
         seen: str = Form(""),
     ):
         sent = ByHandUndo(
-            device=device, reads=reads, installed=installed, by_hand=by_hand, seen=seen
+            device=device, reads=reads, installed=installed, by_hand=unquote(by_hand), seen=seen
         )
-        if not _undo_by_hand(db, product_id, sent):
+        if not _undo_by_hand(db, product_id, sent, saved=saved):
             return page(
                 request,
                 "refused.html",
@@ -445,16 +446,18 @@ def _coverage(db: DB, s: Settings, prods: list[status.Product]) -> dict:
         noun = "product has" if missing == 1 else "products have"
         text += f" {missing} {noun} no installed version."
 
+    query = f"SELECT status, ({sweep.DELIVERED}) AS delivered FROM runs ORDER BY id DESC LIMIT 2"
+    recent = db.all(query)
+    running = bool(recent and recent[0]["status"] == "running")
+    if running and not runs.busy(db):
+        # The check may have finished since the first query.
+        recent, running = db.all(query), False
+    latest = next(iter(recent[1:] if running else recent), None)
     last = runs.last_success(db, sweep.DELIVERED)
-    latest = db.one(
-        f"SELECT status, ({sweep.DELIVERED}) AS delivered FROM runs ORDER BY id DESC LIMIT 1"
-    )
     checks = ("Open Runs", "/runs")
     devices = ("See every device", "/devices")
-    if latest and latest["status"] == "running" and runs.busy(db):
-        return api.coverage(
-            "Checking firmware", tone="plain", text=text, last_success=last, action=checks
-        )
+    if running and latest:
+        text = "Check in progress. " + text
     if latest and not latest["delivered"]:
         return api.coverage(
             "The last check did not finish successfully",
@@ -464,7 +467,8 @@ def _coverage(db: DB, s: Settings, prods: list[status.Product]) -> dict:
             action=checks,
         )
     if not last:
-        return api.coverage("Waiting for the first check", tone="plain", text=text, action=checks)
+        title = "Checking firmware" if running else "Waiting for the first check"
+        return api.coverage(title, tone="plain", text=text, action=checks)
     if scheduler.missed(s.schedule, s.common.timezone, last):
         return api.coverage(
             "A firmware check is overdue", tone="warn", text=text, last_success=last, action=checks
@@ -476,6 +480,10 @@ def _coverage(db: DB, s: Settings, prods: list[status.Product]) -> dict:
             text=text,
             last_success=last,
             action=devices,
+        )
+    if running:
+        return api.coverage(
+            "Checking firmware", tone="plain", text=text, last_success=last, action=checks
         )
     if manual or states["skipped"]:
         title = (
@@ -621,7 +629,7 @@ def _write_by_hand(db: DB, product_id: int, product: tuple[str, str], sent: ByHa
             " AND d.device = ? AND d.installed = ? AND COALESCE(old.installed, d.installed) = ?",
             (
                 sent.reason,
-                runs.now(),
+                f"{runs.now()}.{time.time_ns() % 10**9:09d}",
                 product_id,
                 *product,
                 sent.version,
@@ -652,12 +660,13 @@ class ByHandUndo(BaseModel):
     seen: str
 
 
-def _undo_by_hand(db: DB, product_id: int, sent: ByHandUndo) -> bool:
+def _undo_by_hand(db: DB, product_id: int, sent: ByHandUndo, *, saved: str | None = None) -> bool:
     """Only remove the exact correction displayed on this product revision."""
     with db.tx() as c:
         gone = c.execute(
             "DELETE FROM corrections WHERE product_id = ? AND device = ? AND reads = ?"
-            " AND installed = ? AND reason = ? AND EXISTS (SELECT 1 FROM products"
+            " AND installed = ? AND reason = ? AND (? IS NULL OR saved = ?)"
+            " AND EXISTS (SELECT 1 FROM products"
             " WHERE id = product_id AND instance = ? AND rev = ?)"
             " AND EXISTS (SELECT 1 FROM devices d WHERE d.product_id = corrections.product_id"
             " AND d.device = corrections.device AND d.installed = corrections.reads)",
@@ -667,6 +676,8 @@ def _undo_by_hand(db: DB, product_id: int, sent: ByHandUndo) -> bool:
                 sent.reads,
                 sent.installed,
                 sent.by_hand,
+                saved,
+                saved,
                 *_seen(sent.seen),
             ),
         ).rowcount

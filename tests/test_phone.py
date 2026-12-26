@@ -419,9 +419,41 @@ def test_an_old_web_form_cannot_undo_a_new_correction(env):  # noqa: F811
         response = client.post(path, data=old)
         assert response.status_code == 409 and "Reload Updates" in response.text
         assert db.one("SELECT reason FROM corrections")["reason"] == "new reason"
+    db.run("UPDATE corrections SET reason = ?", "line one\nline two\r\n100%")
+    earlier = shown()
+    db.run("UPDATE corrections SET saved = '2026-01-03 01:00:00'")
+    assert client.post(path, data=earlier).status_code == 409
     current = shown()
     db.run("UPDATE devices SET installed = '8' WHERE device = ?", row["device"])
     assert client.post(path, data=current).status_code == 409
     db.run("UPDATE devices SET installed = ? WHERE device = ?", row["reads"], row["device"])
     assert client.post(path, data=current, follow_redirects=False).status_code == 303
     assert not db.all("SELECT * FROM corrections")
+
+
+def test_an_oversized_product_number_is_unknown_even_for_a_skip(env):  # noqa: F811
+    s, db, _ = env
+    client = TestClient(create_app(s, db), base_url="https://firmwatch.example.test")
+    path = f"/api/v1/products/{2**63}"
+    assert client.get(path).status_code == 404
+    sent = {"device": "host", "version": "1.1", "first_seen_at": SAVED, "reason": "later"}
+    assert client.post(path + "/skip", json=sent).status_code == 404
+
+
+def test_running_does_not_erase_failed_or_incomplete_coverage(env):  # noqa: F811
+    s, db, state = env
+    bmc(db)
+    client = TestClient(create_app(s, db), base_url="https://firmwatch.example.test")
+    state["latest"]["Board X BMC"] = "1.1"
+    state["installed"]["fw_info"] = {"host-a": "1.0"}
+    sweep.run(db, s)
+    state["installed"].clear()
+    sweep.refresh_installed(db, s)
+    updates = client.get("/api/v1/updates").json()
+    assert updates["devices_behind"] == 1 and updates["coverage"]["tone"] == "warn"
+    state["latest"].clear()
+    sweep.run(db, s)
+    with runs.only(db):
+        runs.start(db)
+        check = client.get("/api/v1/updates").json()["coverage"]
+        assert check["tone"] == "bad" and "in progress" in check["text"]
