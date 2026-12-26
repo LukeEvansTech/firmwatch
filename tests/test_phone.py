@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from fieldkit import runs
 from firmwatch import db as store
-from firmwatch import files, sweep, versions
+from firmwatch import files, status, sweep, versions
 from firmwatch.web import create_app, phone
 from test_app import bmc, env, product  # noqa: F401  # pylint: disable=unused-import
 
@@ -218,6 +218,8 @@ def test_the_phone_sets_a_version_by_hand_and_takes_it_back(env):  # noqa: F811
     )
     undo = {"device": "node-b", "reads": "1.3.9", "installed": "1.4.2", "by_hand": "Flashed today."}
     undo["seen"] = before["seen"]
+    assert device["saved"]
+    assert client.post(f"{path}/undo", json=undo | {"saved": "older"}).status_code == 409
     for stale in ({"installed": "1"}, {"by_hand": "x"}, {"seen": "x:1"}, {"device": "node-a"}):
         assert client.post(f"{path}/undo", json=undo | stale).status_code == 409, stale
     assert client.post(f"{path}/undo", json=undo).json() == before
@@ -353,7 +355,7 @@ def test_updates_count_hand_set_devices_within_their_standing(env):  # noqa: F81
     assert updates["coverage"]["tone"] == "warn"
     assert updates["coverage"]["text"] == (
         "5 current, 2 behind, 1 skipped, 1 unverified. Of these, 1 set by hand. "
-        "2 products have no installed version."
+        "1 product has no installed version. 1 product needs a manual vendor check."
     )
 
 
@@ -438,6 +440,9 @@ def test_an_oversized_product_number_is_unknown_even_for_a_skip(env):  # noqa: F
     assert client.get(path).status_code == 404
     sent = {"device": "host", "version": "1.1", "first_seen_at": SAVED, "reason": "later"}
     assert client.post(path + "/skip", json=sent).status_code == 404
+    undo = {"device": "host", "reads": "1", "installed": "2", "by_hand": "ok", "seen": "x:1"}
+    assert client.post(path + "/installed/undo", json=undo).status_code == 409
+    assert client.post(path + "/installed", json=undo | sent).status_code == 409
 
 
 def test_running_does_not_erase_failed_or_incomplete_coverage(env):  # noqa: F811
@@ -457,3 +462,57 @@ def test_running_does_not_erase_failed_or_incomplete_coverage(env):  # noqa: F81
         runs.start(db)
         check = client.get("/api/v1/updates").json()["coverage"]
         assert check["tone"] == "bad" and "in progress" in check["text"]
+
+
+def test_phone_undo_checks_the_displayed_correction_stamp(env):  # noqa: F811
+    s, db, state = env
+    invented(db, s, state)
+    client = TestClient(create_app(s, db), base_url="https://firmwatch.example.test")
+    path = "/api/v1/products/3"
+    shown = client.get(path).json()
+    device = next(d for d in shown["devices"] if d["by_hand"])
+    undo = {k: device[k] for k in ("reads", "installed", "by_hand", "saved")}
+    undo.update(device=device["name"], seen=shown["seen"])
+    db.run("UPDATE corrections SET saved = 'replacement'")
+    assert client.post(path + "/installed/undo", json=undo).status_code == 409
+    undo["saved"] = "replacement"
+    assert client.post(path + "/installed/undo", json=undo).status_code == 200
+
+
+def test_manual_vendor_checks_never_count_as_a_failed_read(env):  # noqa: F811
+    s, db, state = env
+    store.add(db, product(name="Printer", reader="none", installed="2"))
+    client = TestClient(create_app(s, db), base_url="https://firmwatch.example.test")
+    sweep.run(db, s)
+    check = client.get("/api/v1/updates").json()["coverage"]
+    assert check["tone"] == "plain" and "by hand" in check["title"]
+    bmc(db)
+    state["latest"]["Board X BMC"] = "1.1"
+    state["installed"]["fw_info"] = {"host-a": "1.1"}
+    sweep.run(db, s)
+    check = client.get("/api/v1/updates").json()["coverage"]
+    assert check["tone"] == "plain" and "1 product needs a manual vendor check" in check["text"]
+    assert "1 current" in check["text"] and "0 unverified" in check["text"]
+
+
+def test_a_new_check_never_certifies_old_devices(env, monkeypatch):  # noqa: F811
+    s, db, state = env
+    bmc(db)
+    state["latest"]["Board X BMC"] = "1.1"
+    state["installed"]["fw_info"] = {"host-a": "1.1"}
+    sweep.run(db, s)
+    runs.finish(db, runs.start(db), status="failed", error="unreadable")
+    client = TestClient(create_app(s, db), base_url="https://firmwatch.example.test")
+    read = status.products
+
+    def interrupted(database):
+        old = read(database)
+        monkeypatch.setattr(status, "products", read)
+        state["latest"]["Board X BMC"] = "1.2"
+        sweep.run(db, s)
+        return old
+
+    monkeypatch.setattr(status, "products", interrupted)
+    old = client.get("/api/v1/updates").json()
+    assert not old["behind"] and old["coverage"]["tone"] == "bad"
+    assert client.get("/api/v1/updates").json()["devices_behind"] == 1

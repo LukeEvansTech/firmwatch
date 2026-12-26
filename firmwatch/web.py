@@ -82,7 +82,7 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
 
     @app.get("/", response_class=HTMLResponse)
     def updates(request: Request):
-        prods = status.products(db)
+        prods, coverage = _updates(db, s)
         behind = sorted(
             (p for p in prods if p.behind),
             key=lambda p: p.row["latest_since"] or "",
@@ -94,7 +94,7 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             "updates",
             all_products=prods,
             behind=behind,
-            coverage=_coverage(db, s, prods),
+            coverage=coverage,
             # announced but with no installed version to compare, so not in the table above
             new=[p for p in prods if p.new and not p.behind and p.state != "current"],
             skipped=status.skipped(prods),
@@ -138,9 +138,14 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
         seen: str = Form(""),
     ):
         sent = ByHandUndo(
-            device=device, reads=reads, installed=installed, by_hand=unquote(by_hand), seen=seen
+            device=device,
+            reads=reads,
+            installed=installed,
+            by_hand=unquote(by_hand),
+            seen=seen,
+            saved=saved,
         )
-        if not _undo_by_hand(db, product_id, sent, saved=saved):
+        if not _undo_by_hand(db, product_id, sent):
             return page(
                 request,
                 "refused.html",
@@ -422,7 +427,24 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
     return app
 
 
-def _coverage(db: DB, s: Settings, prods: list[status.Product]) -> dict:
+def _updates(db: DB, s: Settings) -> tuple[list[status.Product], dict]:
+    """Read the check before its products. A check finishing during the device reads
+    must never certify that older list with its newly successful result."""
+    query = f"SELECT status, ({sweep.DELIVERED}) AS delivered FROM runs ORDER BY id DESC LIMIT 2"
+    recent = db.all(query)
+    running = bool(recent and recent[0]["status"] == "running")
+    if running and not runs.busy(db):
+        # The check may have finished since the first query.
+        recent, running = db.all(query), False
+    latest = next(iter(recent[1:] if running else recent), None)
+    last = runs.last_success(db, sweep.DELIVERED)
+    prods = status.products(db)
+    return prods, _coverage(s, prods, bool(latest and not latest["delivered"]), running, last)
+
+
+def _coverage(
+    s: Settings, prods: list[status.Product], failed: bool, running: bool, last: float
+) -> dict:
     """Compare the whole fleet, including devices that do not appear in Updates."""
     if not prods:
         return api.coverage(
@@ -432,10 +454,20 @@ def _coverage(db: DB, s: Settings, prods: list[status.Product]) -> dict:
             action=("Add a product", "/products?open=add#add"),
         )
 
-    states = Counter(d.state for p in prods for d in p.devices)
+    checked = [p for p in prods if p.row["reader"] != "none"]
+    by_eye = len(prods) - len(checked)
+    devices = ("See every device", "/devices")
+    if not checked:
+        return api.coverage(
+            "Check firmware by hand",
+            tone="plain",
+            text="These products have no automatic vendor checks.",
+            action=devices,
+        )
+    states = Counter(d.state for p in checked for d in p.devices)
     unverified = states.total() - states["current"] - states["behind"] - states["skipped"]
-    missing = sum(not p.devices for p in prods)
-    manual = len(status.by_hand(prods))
+    missing = sum(not p.devices for p in checked)
+    manual = len(status.by_hand(checked))
     text = (
         f"{states['current']} current, {states['behind']} behind, "
         f"{states['skipped']} skipped, {unverified} unverified."
@@ -446,19 +478,13 @@ def _coverage(db: DB, s: Settings, prods: list[status.Product]) -> dict:
         noun = "product has" if missing == 1 else "products have"
         text += f" {missing} {noun} no installed version."
 
-    query = f"SELECT status, ({sweep.DELIVERED}) AS delivered FROM runs ORDER BY id DESC LIMIT 2"
-    recent = db.all(query)
-    running = bool(recent and recent[0]["status"] == "running")
-    if running and not runs.busy(db):
-        # The check may have finished since the first query.
-        recent, running = db.all(query), False
-    latest = next(iter(recent[1:] if running else recent), None)
-    last = runs.last_success(db, sweep.DELIVERED)
     checks = ("Open Runs", "/runs")
-    devices = ("See every device", "/devices")
-    if running and latest:
+    if by_eye:
+        noun = "product needs" if by_eye == 1 else "products need"
+        text += f" {by_eye} {noun} a manual vendor check."
+    if running and (failed or last):
         text = "Check in progress. " + text
-    if latest and not latest["delivered"]:
+    if failed:
         return api.coverage(
             "The last check did not finish successfully",
             tone="bad",
@@ -485,6 +511,11 @@ def _coverage(db: DB, s: Settings, prods: list[status.Product]) -> dict:
         return api.coverage(
             "Checking firmware", tone="plain", text=text, last_success=last, action=checks
         )
+    if by_eye:
+        title = (
+            "Firmware updates available" if states["behind"] else "No automatic updates need action"
+        )
+        return api.coverage(title, tone="plain", text=text, last_success=last, action=devices)
     if manual or states["skipped"]:
         title = (
             "Some versions are skipped or set by hand"
@@ -526,6 +557,7 @@ def _product(p: status.Product) -> dict:
                 "skip": d.skip or None,
                 "skip_id": d.skip_instance or None,
                 "by_hand": d.by_hand or None,
+                **({"saved": d.saved} if d.saved else {}),
                 "reads": d.reads or None,
             }
             for d in p.devices
@@ -617,6 +649,8 @@ def _write_by_hand(db: DB, product_id: int, product: tuple[str, str], sent: ByHa
     """False when the product, its latest version or the device's reading has changed."""
     # A retained form can outlast a check or another correction. Match both the
     # source reading and the version displayed over it in the same write.
+    if not 0 < product_id < 2**63:
+        return False
     with db.tx() as c:
         updated = c.execute(
             "INSERT OR REPLACE INTO corrections"
@@ -658,10 +692,13 @@ class ByHandUndo(BaseModel):
     installed: str
     by_hand: str
     seen: str
+    saved: str | None = None  # older clients showed no correction stamp
 
 
-def _undo_by_hand(db: DB, product_id: int, sent: ByHandUndo, *, saved: str | None = None) -> bool:
+def _undo_by_hand(db: DB, product_id: int, sent: ByHandUndo) -> bool:
     """Only remove the exact correction displayed on this product revision."""
+    if not 0 < product_id < 2**63:
+        return False
     with db.tx() as c:
         gone = c.execute(
             "DELETE FROM corrections WHERE product_id = ? AND device = ? AND reads = ?"
@@ -676,8 +713,8 @@ def _undo_by_hand(db: DB, product_id: int, sent: ByHandUndo, *, saved: str | Non
                 sent.reads,
                 sent.installed,
                 sent.by_hand,
-                saved,
-                saved,
+                sent.saved,
+                sent.saved,
                 *_seen(sent.seen),
             ),
         ).rowcount
@@ -749,12 +786,12 @@ def phone(app: FastAPI, db: DB, s: Settings, start: Callable[[str], bool | str])
     def updates_json() -> dict:
         """The Updates page: products with a device behind, newest release first, then the
         new releases with no installed version to compare."""
-        prods = status.products(db)
+        prods, coverage = _updates(db, s)
         behind = sorted(
             (p for p in prods if p.behind), key=lambda p: p.row["latest_since"] or "", reverse=True
         )
         return {
-            "coverage": _coverage(db, s, prods),
+            "coverage": coverage,
             "devices_behind": sum(len(p.behind) for p in prods),
             "behind": [_product(p) for p in behind],
             "new": [_product(p) for p in prods if p.new and not p.behind and p.state != "current"],
