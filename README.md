@@ -23,7 +23,8 @@ Once a day, for each product:
    behind without waiting for the next check.
 3. **File**, kept for every version: fetched from the vendor when the product says where (an
    address with `{version}` in it, or a pattern picking the file's link off the vendor page),
-   or uploaded by hand on the Files page when the vendor gates its downloads. Files are stored,
+   or uploaded by hand on the Files page when the vendor gates its downloads. A file that takes
+   over an hour to fetch is left for the next check, and the Products page says so. Files are stored,
    never run or flashed, and can be downloaded from the Files page. Nothing is pruned; a wrong
    file can be deleted there by hand. Supermicro Download buttons are supported: use a filename
    pattern such as `BMC_.*{version}` and Firmwatch resolves the matching button's item ID.

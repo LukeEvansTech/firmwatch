@@ -21,7 +21,12 @@ from . import versions
 
 _BARE = threading.Lock()  # one fetch at a time changes the agent
 LIMIT = 4_000_000  # vendor pages are 20 to 150 KB; anything far bigger is not the page
+PAGE_SECONDS = 120  # for one request for a page, from connecting to its last byte
 SEARCH_SECONDS = 20  # for a product's own pattern on its page, which takes well under one
+
+
+def _page(url: str) -> str:
+    return net.get_public(url, limit=LIMIT, deadline=PAGE_SECONDS).decode("utf-8", "replace")
 
 
 def fetch(url: str) -> str:
@@ -29,7 +34,7 @@ def fetch(url: str) -> str:
     first. Akamai's sites disagree: Brother refuses an agent that names GitHub, Supermicro and
     Intel refuse one that does not."""
     try:
-        return net.get_public(url, limit=LIMIT).decode("utf-8", "replace")
+        return _page(url)
     except urllib.error.HTTPError as e:
         if e.code != 403:
             raise
@@ -39,7 +44,7 @@ def fetch(url: str) -> str:
         full = net.agent()
         net.set_agent(full.split(" ")[0])
         try:
-            return net.get_public(url, limit=LIMIT).decode("utf-8", "replace")
+            return _page(url)
         finally:
             net.set_agent(full)
 

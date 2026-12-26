@@ -396,7 +396,7 @@ def vendor(monkeypatch):
     """Files by address; a missing one fails as a vendor's 404 would."""
     served, asked = {}, []
 
-    def open_public(url, referer="", timeout=30):  # pylint: disable=unused-argument
+    def open_public(url, referer="", timeout=30, deadline=None):  # pylint: disable=unused-argument
         asked.append(url)
         if url not in served:
             raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)

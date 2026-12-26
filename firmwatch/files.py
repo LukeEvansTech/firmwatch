@@ -13,6 +13,7 @@ import hashlib
 import os
 import re
 import tempfile
+import time
 from collections.abc import Iterable
 from email.message import Message
 from html.parser import HTMLParser
@@ -27,6 +28,9 @@ from .db import Stale
 
 LIMIT = 8 * 1024**3  # a TrueNAS update is 2 GB; nothing a vendor publishes for these is near 8
 CHUNK = 1 << 20
+# From connecting to a vendor to the last byte of its file. An hour is fieldkit's own default for
+# a saved file (``net.save_public``): 2 GB at 5 Mbit/s fits in it. An upload has no such limit.
+FETCH_SECONDS = 3600
 _UNSAFE = re.compile(r"[^A-Za-z0-9._+-]+")
 LONGEST = 1000  # characters of a link or file name that a file pattern is tried on
 _SUPERMICRO_BUTTON = re.compile(
@@ -171,13 +175,20 @@ def delete(db: DB, data: Path, file_id: int) -> bool:
 
 
 def fetch(db: DB, data: Path, p, version: str) -> int:
-    """Download the file of ``version`` with a plain fetch from a public address."""
+    """Download the file of ``version`` with a plain fetch from a public address, within
+    ``FETCH_SECONDS``."""
     if p["reader"] == "nvidia":
         url, sha256 = sources.nvidia_file(p["url"], p["pattern"], version)
     else:
         url, sha256 = link(p, version), ""
-    with net.open_public(url, referer=p["url"] or url, timeout=60) as r:
-        m = Message()
-        m["content-disposition"] = r.headers.get("Content-Disposition", "")
-        name = safe_name(m.get_filename() or urlsplit(r.geturl()).path)
-        return save(db, data, p, version, name, url, iter(lambda: r.read(CHUNK), b""), sha256)
+    referer, began = p["url"] or url, time.monotonic()
+    try:
+        with net.open_public(url, referer=referer, timeout=60, deadline=FETCH_SECONDS) as r:
+            m = Message()
+            m["content-disposition"] = r.headers.get("Content-Disposition", "")
+            name = safe_name(m.get_filename() or urlsplit(r.geturl()).path)
+            return save(db, data, p, version, name, url, iter(lambda: r.read(CHUNK), b""), sha256)
+    except TimeoutError as e:
+        if time.monotonic() - began < FETCH_SECONDS:
+            raise  # a silence of ``timeout`` seconds, not the whole time
+        raise ValueError("the file took over an hour") from e
