@@ -543,3 +543,43 @@ def test_a_check_covers_only_its_own_slot(env, monkeypatch):  # noqa: F811
         assert "overdue" in check()["title"]
         db.run("UPDATE runs SET alerts = 'failed to send' WHERE id = 1")
         assert check()["tone"] == "bad" and "alert" in check()["title"]
+
+
+def test_manual_products_still_warn_about_old_installed_versions(env):  # noqa: F811
+    s, db, state = env
+    store.add(db, product(name="Printer", reader="none", query="printer_info", **QUERY))
+    client = TestClient(create_app(s, db), base_url="https://firmwatch.example.test")
+
+    def coverage():
+        return client.get("/api/v1/updates").json()["coverage"]
+
+    state["installed"]["printer_info"] = {"desk": "1.2"}
+    sweep.run(db, s)
+    assert coverage()["tone"] == "plain"
+    state["installed"].clear()
+    sweep.refresh_installed(db, s)
+    check = coverage()
+    assert check["tone"] == "warn" and "installed versions" in check["title"]
+    assert check["path"] == "/devices" and check["title"] in client.get("/").text
+    state["installed"]["printer_info"] = {"desk": "1.3"}
+    sweep.refresh_installed(db, s)
+    assert coverage()["tone"] == "plain"
+
+
+def test_failed_delivery_never_hides_a_failed_check(env):  # noqa: F811
+    s, db, state = env
+    bmc(db)
+    state["latest"]["Board X BMC"] = "1.0"
+    state["installed"]["fw_info"] = {"host-a": "1.0"}
+    client = TestClient(create_app(s, db), base_url="https://firmwatch.example.test")
+    sweep.run(db, s)
+    state["latest"]["Board X BMC"] = "1.1"
+    state["installed"].clear()
+    state["push"] = "failed: ConnectionError"
+    partial = sweep.run(db, s)
+    check = client.get("/api/v1/updates").json()["coverage"]
+    assert "partial" in check["title"] and "alert" in check["title"]
+    db.run("UPDATE runs SET status = 'failed' WHERE id = ?", partial)
+    failed = client.get("/api/v1/updates").json()["coverage"]
+    assert failed["tone"] == "bad" and "did not finish successfully" in failed["title"]
+    assert "alert" in failed["title"] and failed["path"] == "/runs"

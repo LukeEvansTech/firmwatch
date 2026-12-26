@@ -443,11 +443,14 @@ def _updates(db: DB, s: Settings) -> tuple[list[status.Product], dict]:
     last = runs.last_success(db, sweep.DELIVERED)
     failure = ""
     if latest and not latest["delivered"]:
-        failure = (
-            "An alert from the last check failed to send"
-            if (latest["alerts"] or "").startswith("failed")
-            else "The last check did not finish successfully"
-        )
+        failure = "The last check did not finish successfully"
+        if (latest["alerts"] or "").startswith("failed"):
+            if latest["status"] == "success":
+                failure = "An alert from the last check failed to send"
+            elif latest["status"] == "partial":
+                failure = "The last check was partial and an alert failed to send"
+            else:
+                failure += ". An alert also failed to send"
     prods = status.products(db)
     return prods, _coverage(s, prods, failure, running, last)
 
@@ -476,6 +479,14 @@ def _coverage(
     by_eye = len(prods) - len(checked)
     devices = ("See every device", "/devices")
     if not checked:
+        # A manual vendor check can still have an automated installed-version query.
+        if any(p.row["devices_error"] for p in prods):
+            return api.coverage(
+                "Some installed versions could not be read",
+                tone="warn",
+                text="Installed versions may be out of date. Check the vendor releases by hand.",
+                action=devices,
+            )
         return api.coverage(
             "Check firmware by hand",
             tone="plain",
