@@ -5,6 +5,7 @@ python -m firmwatch check [--no-notify]   # one check now
 python -m firmwatch import FILE.json      # add products from a list; existing names are skipped
 python -m firmwatch devices [PRODUCT]     # each device: installed, latest and state, as the Devices page shows them
 python -m firmwatch push-test             # one test alert to every phone signed up for alerts
+python -m firmwatch push-forget DEVICE    # remove one phone, by the characters push-test shows
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("import").add_argument("file")
     sub.add_parser("devices").add_argument("product", nargs="?")
     sub.add_parser("push-test")
+    sub.add_parser("push-forget").add_argument("device")
     a = ap.parse_args(argv)
     logs.setup()
     s = config.load()
@@ -46,6 +48,10 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "push-test":
         print(push.report(push.test(db, s.common)))
         return 0
+    if a.cmd == "push-forget":
+        said = push.forget_device(db, a.device)
+        print(said)
+        return 0 if said == "removed" else 1
     if a.cmd == "devices":
         out = csv.writer(sys.stdout, delimiter="\t", lineterminator="\n")
         shown = 0

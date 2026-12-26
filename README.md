@@ -67,6 +67,10 @@ the same gateway as the pages.
 
 The rest are fieldkit's common settings (`config.Common`).
 
+A phone that has not opened the app for 90 days is dropped at the next alert and registers again
+when it is opened; `APNS_KEEP_DAYS` changes the number of days, and `0` keeps every phone.
+`push-forget` removes one phone by the first characters of its token, which `push-test` shows.
+
 ## Run it
 
 ```sh
@@ -77,4 +81,5 @@ python -m firmwatch check --no-notify
 python -m firmwatch devices [PRODUCT]    # each device: installed, latest and state (tab-separated)
 python -m firmwatch serve
 python -m firmwatch push-test              # one test alert to every phone signed up
+python -m firmwatch push-forget a1b2c3d4   # remove the one phone whose token starts with that
 ```
