@@ -52,7 +52,8 @@ holds what the code does not say.
 - **Files are kept, never replaced or pruned;** only a person deletes one, on the Files page. A file is recorded only once it is whole on
   disk; a fetch cut short leaves nothing. A removed product's files stay. Names pass
   `files.safe_name`, so a vendor's or an upload's name cannot leave its folder. A fetched file
-  comes only from a public address (`net.open_public`).
+  comes only from a public address (`net.open_public`), within `files.FETCH_SECONDS` from connecting
+  to the last byte; past it the next check tries again. An upload has no such limit.
 - **Mark alerted only after the send succeeded.** `products.alerted` moves after
   `notify.send` returned `sent` (or, with no alert channel, after the mail went).
 - **A failed read is not an empty one.** A failed check keeps the last good latest version and
@@ -62,7 +63,8 @@ holds what the code does not say.
   `+` and `-` (spaces around it aside), is a failed read of that product (`versions.checked`).
 - **Vendor text is read within bounds.** Pages go through `html.parser` (`sources.page_text`,
   `files.link`), never a regular expression over raw HTML, and at most `sources.LIMIT` characters
-  are read. A product's own pattern runs in a child process with a time limit
+  are read. One request for a page takes at most `sources.PAGE_SECONDS`, from connecting to the last
+  byte. A product's own pattern runs in a child process with a time limit
   (`sources.SEARCH_SECONDS`); past it the read failed. A file pattern is tried only on links and
   names of up to `files.LONGEST` characters.
 - **A missed check is caught up once at start.** When that check did not finish, the next start
