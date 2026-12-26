@@ -540,9 +540,10 @@ def test_a_check_covers_only_its_own_slot(env, monkeypatch):  # noqa: F811
         db.run("UPDATE products SET devices_error = 'no answer'")
         assert "missing" in check()["title"]
         db.run("UPDATE runs SET finished = '2025-12-31 06:00:04' WHERE id = 1")
-        assert "overdue" in check()["title"]
+        assert "overdue" in check()["title"] and "installed versions" in check()["text"]
         db.run("UPDATE runs SET alerts = 'failed to send' WHERE id = 1")
         assert check()["tone"] == "bad" and "alert" in check()["title"]
+        assert "installed versions" in check()["text"]
 
 
 def test_manual_products_still_warn_about_old_installed_versions(env):  # noqa: F811
@@ -559,11 +560,17 @@ def test_manual_products_still_warn_about_old_installed_versions(env):  # noqa: 
     state["installed"].clear()
     sweep.refresh_installed(db, s)
     check = coverage()
-    assert check["tone"] == "warn" and "installed versions" in check["title"]
-    assert check["path"] == "/devices" and check["title"] in client.get("/").text
+    assert check["tone"] == "warn" and "installed versions" in check["text"]
+    assert check["path"] == "/devices" and check["text"] in client.get("/").text
+    sweep.run(db, s)
+    failed = coverage()
+    assert failed["tone"] == "bad" and failed["path"] == "/runs"
+    assert "installed versions" in failed["text"]
     state["installed"]["printer_info"] = {"desk": "1.3"}
-    sweep.refresh_installed(db, s)
+    sweep.run(db, s)
     assert coverage()["tone"] == "plain"
+    runs.finish(db, runs.start(db), status="failed", error="unreadable")
+    assert coverage()["tone"] == "bad" and "did not finish" in coverage()["title"]
 
 
 def test_failed_delivery_never_hides_a_failed_check(env):  # noqa: F811

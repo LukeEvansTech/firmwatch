@@ -431,7 +431,11 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
 def _updates(db: DB, s: Settings) -> tuple[list[status.Product], dict]:
     """Read the check before its products. A check finishing during the device reads
     must never certify that older list with its newly successful result."""
-    query = f"SELECT status, alerts, ({sweep.DELIVERED}) AS delivered FROM runs ORDER BY id DESC LIMIT 2"
+    query = (
+        f"SELECT status, alerts, error, ({sweep.DELIVERED}) AS delivered,"
+        " EXISTS (SELECT 1 FROM run_sources s WHERE s.run_id = runs.id) AS attempted"
+        " FROM runs ORDER BY id DESC LIMIT 2"
+    )
     recent = db.all(query)
     running = bool(recent and recent[0]["status"] == "running")
     if running:
@@ -441,18 +445,29 @@ def _updates(db: DB, s: Settings) -> tuple[list[status.Product], dict]:
         running = bool(busy and recent and recent[0]["status"] == "running")
     latest = next(iter(recent[1:] if running else recent), None)
     last = runs.last_success(db, sweep.DELIVERED)
-    failure = ""
-    if latest and not latest["delivered"]:
-        failure = "The last check did not finish successfully"
-        if (latest["alerts"] or "").startswith("failed"):
-            if latest["status"] == "success":
-                failure = "An alert from the last check failed to send"
-            elif latest["status"] == "partial":
-                failure = "The last check was partial and an alert failed to send"
-            else:
-                failure += ". An alert also failed to send"
     prods = status.products(db)
-    return prods, _coverage(s, prods, failure, running, last)
+    automatic = any(p.row["reader"] != "none" for p in prods)
+    return prods, _coverage(s, prods, _failure(latest, automatic), running, last)
+
+
+def _failure(latest, automatic: bool) -> str:
+    if not latest or latest["delivered"]:
+        return ""
+    failed = "The last check did not finish successfully"
+    if (latest["alerts"] or "").startswith("failed"):
+        if latest["status"] == "success":
+            return "An alert from the last check failed to send"
+        if latest["status"] == "partial":
+            return "The last check was partial and an alert failed to send"
+        return failed + ". An alert also failed to send"
+    # A manual-only fleet cannot meet DELIVERED. With no sources at all, runs.finish
+    # records a failed run even though there was no read to attempt.
+    if not automatic and not latest["error"]:
+        if latest["status"] in ("success", "partial"):
+            return ""
+        if latest["status"] == "failed" and not latest["attempted"]:
+            return ""
+    return failed
 
 
 def _overdue(s: Settings, last: float, running: bool) -> bool:
@@ -478,21 +493,7 @@ def _coverage(
     checked = [p for p in prods if p.row["reader"] != "none"]
     by_eye = len(prods) - len(checked)
     devices = ("See every device", "/devices")
-    if not checked:
-        # A manual vendor check can still have an automated installed-version query.
-        if any(p.row["devices_error"] for p in prods):
-            return api.coverage(
-                "Some installed versions could not be read",
-                tone="warn",
-                text="Installed versions may be out of date. Check the vendor releases by hand.",
-                action=devices,
-            )
-        return api.coverage(
-            "Check firmware by hand",
-            tone="plain",
-            text="These products have no automatic vendor checks.",
-            action=devices,
-        )
+    unread = any(p.row["devices_error"] for p in prods)
     states = Counter(d.state for p in checked for d in p.devices)
     unverified = states.total() - states["current"] - states["behind"] - states["skipped"]
     missing = sum(not p.devices for p in checked)
@@ -511,6 +512,10 @@ def _coverage(
     if by_eye:
         noun = "product needs" if by_eye == 1 else "products need"
         text += f" {by_eye} {noun} a manual vendor check."
+    if not checked:
+        text = "These products have no automatic vendor checks."
+    if unread:
+        text += " Some installed versions could not be read and may be out of date."
     if running and (failure or last):
         text = "Check in progress. " + text
     if failure:
@@ -521,6 +526,13 @@ def _coverage(
             last_success=last,
             action=checks,
         )
+    if not checked:
+        return api.coverage(
+            "Check installed versions" if unread else "Check firmware by hand",
+            tone="warn" if unread else "plain",
+            text=text,
+            action=devices,
+        )
     if not last:
         title = "Checking firmware" if running else "Waiting for the first check"
         return api.coverage(title, tone="plain", text=text, action=checks)
@@ -528,7 +540,7 @@ def _coverage(
         return api.coverage(
             "A firmware check is overdue", tone="warn", text=text, last_success=last, action=checks
         )
-    if missing or unverified or any(p.row["devices_error"] for p in prods):
+    if missing or unverified or unread:
         return api.coverage(
             "Some readings are missing or out of date",
             tone="warn",
