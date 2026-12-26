@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from ipaddress import ip_address
 
 from fieldkit import guard, net
 from fieldkit.config import Common, env_str
@@ -18,6 +19,19 @@ class Settings:
     hosts: frozenset[str]
     # Where installed versions are read (the fleet exporters' series). Never shown on a page.
     prometheus_url: str = field(repr=False)
+    # The address ``serve`` listens on. The Dockerfile sets it, so the container is reachable.
+    bind_address: str
+
+
+def _bind_address() -> str:
+    """``FIRMWATCH_BIND``, by default this machine only. A value that is not an IP address
+    stops the app at start-up."""
+    raw = env_str("FIRMWATCH_BIND", "127.0.0.1")
+    try:
+        ip_address(raw)
+    except ValueError:
+        raise ValueError(f"FIRMWATCH_BIND is not an IP address: {raw}") from None
+    return raw
 
 
 def load() -> Settings:
@@ -28,6 +42,7 @@ def load() -> Settings:
         schedule=env_str("FIRMWATCH_SCHEDULE", "0 6 * * *"),
         hosts=hosts or frozenset(),
         prometheus_url=env_str("FIRMWATCH_PROMETHEUS_URL").rstrip("/"),
+        bind_address=_bind_address(),
     )
     # Vendors see who is asking: name the app and where its code is (``sources.fetch`` has a
     # second form for a vendor that refuses this one).

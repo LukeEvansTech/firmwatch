@@ -1,6 +1,6 @@
 """Firmwatch command line.
 
-python -m firmwatch serve                 # pages on :8080 plus the scheduled check
+python -m firmwatch serve                 # pages on 127.0.0.1:8080 plus the scheduled check
 python -m firmwatch check [--no-notify]   # one check now
 python -m firmwatch import FILE.json      # add products from a list; existing names are skipped
 python -m firmwatch devices [PRODUCT]     # each device: installed, latest and state, as the Devices page shows them
@@ -41,7 +41,7 @@ def main(argv: list[str] | None = None) -> int:
 
         app = create_app(s, db, start_scheduler=True)
         port = int(os.environ.get("PORT", "8080"))
-        uvicorn.run(app, host="0.0.0.0", port=port, log_config=None)  # nosec B104
+        uvicorn.run(app, host=s.bind_address, port=port, log_config=None)
         return 0
     if a.cmd == "push-test":
         print(push.report(push.test(db, s.common)))
