@@ -7,11 +7,13 @@ addresses, a capped body, the app's own user agent. Nothing here downloads firmw
 
 from __future__ import annotations
 
-import html
 import json
 import re
+import subprocess  # nosec B404: a fixed argument list, no shell
+import sys
 import threading
 import urllib.error
+from html.parser import HTMLParser
 
 from fieldkit import net
 
@@ -19,6 +21,7 @@ from . import versions
 
 _BARE = threading.Lock()  # one fetch at a time changes the agent
 LIMIT = 4_000_000  # vendor pages are 20 to 150 KB; anything far bigger is not the page
+SEARCH_SECONDS = 20  # for a product's own pattern on its page, which takes well under one
 
 
 def fetch(url: str) -> str:
@@ -41,10 +44,35 @@ def fetch(url: str) -> str:
             net.set_agent(full)
 
 
+class _Words(HTMLParser):
+    """The text of a page in ``found``, with a space for each tag and comment."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.found: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.found.append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        self.found.append(" ")
+
+    def handle_comment(self, data: str) -> None:
+        self.found.append(" ")
+
+    def handle_data(self, data: str) -> None:
+        if self.cdata_elem not in ("script", "style"):
+            self.found.append(data)
+
+
 def page_text(raw: str) -> str:
-    """The words a person sees: scripts, styles and tags removed, entities decoded."""
-    raw = re.sub(r"(?is)<(script|style)\b.*?</\1\s*>", " ", raw)
-    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", raw))).strip()
+    """The words a person sees: scripts, styles and tags removed, entities decoded. Reads the
+    first ``LIMIT`` characters, of a page and of a document in a kept file alike."""
+    words = _Words()
+    # a feed keeps its HTML in CDATA sections, which the parser would leave out
+    words.feed(raw[:LIMIT].replace("<![CDATA[", " "))
+    words.close()
+    return re.sub(r"\s+", " ", "".join(words.found)).strip()
 
 
 def mikrotik(raw: str) -> str:
@@ -58,7 +86,7 @@ def mikrotik(raw: str) -> str:
 # Supermicro's download centre names the firmware zip after its version, in two layouts:
 #   BIOS_H13SAE-1C97_20260811_2.8a_STDsp.zip           one file per component
 #   H12SS-(i)(C)(CT)(NT)_3.7a_AS1.08.05_SAA1.6.0-p7.zip  BIOS and BMC in one bundle
-_SEPARATE = r"{}_\S*?_\d{{8}}_(\d[0-9A-Za-z.]*)_"
+_SEPARATE = r"{}_\S{{0,100}}?_\d{{8}}_(\d[0-9A-Za-z.]*)_"
 _BUNDLE_NAME = re.compile(r"File Name:\s*(\S+\.zip)")
 _BUNDLE = {"bios": re.compile(r"_(\d[0-9A-Za-z.]*)_AS"), "bmc": re.compile(r"_AS(\d[0-9.]*)_")}
 
@@ -211,12 +239,35 @@ def read(product) -> str:
     return {"mikrotik": mikrotik, "apc": apc, "truenas": truenas}[kind](raw)
 
 
+_SEARCH = """
+import json, re, sys
+regex, text = json.load(sys.stdin)
+found = [m.group(1) if m.groups() else m.group(0) for m in re.finditer(regex, text)]
+json.dump([v for v in found if v], sys.stdout)  # not an optional group that took no part
+"""
+
+
+def _search(regex: str, text: str) -> list[str]:
+    """What a product's own pattern finds. It runs in a process of its own, because Python can
+    stop a process that takes too long but not a search."""
+    try:
+        done = subprocess.run(  # nosec B603
+            [sys.executable, "-I", "-c", _SEARCH],
+            input=json.dumps([regex, text]),
+            capture_output=True,
+            text=True,
+            timeout=SEARCH_SECONDS,
+            check=True,
+        )
+    except subprocess.TimeoutExpired as e:
+        raise ValueError(f"the product's pattern took over {SEARCH_SECONDS} seconds") from e
+    return json.loads(done.stdout)
+
+
 def pattern(raw: str, regex: str, scheme: str) -> str:
     """The newest version on a page that lists several, found by the product's own pattern
     (``VDV1\\d{4}``). The pattern's first group, or its whole match, is the version."""
-    found = [m.group(1) if m.groups() else m.group(0) for m in re.finditer(regex, page_text(raw))]
-    found = [v for v in found if v]  # an optional group that did not take part
-    best = versions.newest(scheme, found)
+    best = versions.newest(scheme, _search(regex, page_text(raw)))
     if best is None:
         raise ValueError("the product's pattern matched nothing readable on the page")
     return best

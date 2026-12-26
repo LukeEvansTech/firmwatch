@@ -10,12 +10,12 @@ version just read). Files live under ``<data>/files/<id>/<name>``.
 from __future__ import annotations
 
 import hashlib
-import html
 import os
 import re
 import tempfile
 from collections.abc import Iterable
 from email.message import Message
+from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urljoin, urlsplit
 
@@ -28,13 +28,41 @@ from .db import Stale
 LIMIT = 8 * 1024**3  # a TrueNAS update is 2 GB; nothing a vendor publishes for these is near 8
 CHUNK = 1 << 20
 _UNSAFE = re.compile(r"[^A-Za-z0-9._+-]+")
-_HREF = re.compile(r"""href\s*=\s*["']([^"']+)["']""", re.I)
-_SUPERMICRO_ITEM = re.compile(
-    r"File Name:\s*</dt>\s*<dd[^>]*>([^<]+\.zip)</dd>"
-    r"(?:(?!File Name:).)*?"
-    r"downloadFirmware\(\s*['\"]firmware['\"]\s*,\s*['\"](\d+)['\"]\s*\)",
-    re.I | re.S,
+LONGEST = 1000  # characters of a link or file name that a file pattern is tried on
+_SUPERMICRO_BUTTON = re.compile(
+    r"downloadFirmware\(\s*['\"]firmware['\"]\s*,\s*['\"](\d+)['\"]\s*\)", re.I
 )
+
+
+class _Links(HTMLParser):
+    """A vendor page's links in ``hrefs``, and in ``items`` the file name and the item number of
+    each Supermicro Download button."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.hrefs: list[str] = []
+        self.items: list[tuple[str, str]] = []
+        self._labelled = False  # the next words follow "File Name:"
+        self._name = ""  # the file whose button is still to come
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        for key, value in attrs:
+            if not value:
+                continue
+            if key == "href":
+                self.hrefs.append(value)
+            if self._name and (button := _SUPERMICRO_BUTTON.search(value)):
+                self.items.append((self._name, button.group(1)))
+                self._name = ""
+
+    def handle_data(self, data: str) -> None:
+        words = data.strip()
+        if not words or self.cdata_elem in ("script", "style"):
+            return
+        if "file name:" in words.lower():
+            self._labelled, self._name = words.lower().endswith("file name:"), ""
+        elif self._labelled:
+            self._labelled, self._name = False, words if words.lower().endswith(".zip") else ""
 
 
 def root(data: Path) -> Path:
@@ -62,15 +90,16 @@ def link(p, version: str) -> str:
     if is_address(rule):
         return rule.replace("{version}", version)
     wanted = re.compile(rule.replace("{version}", re.escape(version)), re.I)
-    raw = sources.fetch(p["url"])
-    for href in _HREF.findall(raw):
-        url = urljoin(p["url"], html.unescape(href))
-        if wanted.search(url):
+    page = _Links()
+    page.feed(sources.fetch(p["url"]))
+    page.close()
+    for href in page.hrefs:
+        url = urljoin(p["url"], href)
+        if len(url) <= LONGEST and wanted.search(url):
             return url
     if p["reader"] == "supermicro":
-        for item in _SUPERMICRO_ITEM.finditer(raw):
-            name, item_id = item.groups()
-            if wanted.search(html.unescape(name)):
+        for name, item_id in page.items:
+            if len(name) <= LONGEST and wanted.search(name):
                 return urljoin(p["url"], f"/support/resources/getfile.php?SoftwareItemID={item_id}")
     raise ValueError("no link on the vendor page matches the file pattern")
 
