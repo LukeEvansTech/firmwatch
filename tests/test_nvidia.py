@@ -63,6 +63,11 @@ def test_the_newest_release_for_the_card(api, part, want):  # pylint: disable=un
     assert sources.nvidia(PAGE, part) == want
 
 
+def test_an_unreadable_release_is_skipped_before_ranking_cards(api):
+    api["versions"].append("26." + "1" * 19)
+    assert sources.nvidia(PAGE, "MCX631102AN-ADA") == "26.51.2014"
+
+
 def test_an_unknown_card_or_a_changed_answer_is_a_failed_read(api):
     with pytest.raises(ValueError, match="do not list this part number"):
         sources.nvidia(PAGE, "MCX000000AN-ADAT")

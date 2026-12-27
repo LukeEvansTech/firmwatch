@@ -198,7 +198,9 @@ def _nvidia_release(page: str, part: str, version: str = "") -> tuple[str, str, 
     for name in _nvidia(page, action="get_versions")["versions"]:
         m = re.match(r"\d+(?:\.\d+)+", name)
         if m and (not version or m.group() == version):
-            listed.append((versions.dotted(m.group()), m.group(), name))
+            key = versions.dotted(m.group())
+            if key is not None:
+                listed.append((key, m.group(), name))
     for _, number, name in sorted(listed, reverse=True)[:_NVIDIA_TRIES]:
         cards = _nvidia(page, action="get_distros", version=name)
         # an error is not "the card is not in this release"
