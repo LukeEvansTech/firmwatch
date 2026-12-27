@@ -241,6 +241,13 @@ def for_page(db: DB) -> dict[tuple[int, str], dict]:
     found = {}
     for r in db.all("SELECT * FROM notes"):
         changes, texts = json.loads(r["changes"]), json.loads(r["texts"])
+        # Use the same printable text on the Files page and in the phone response.
+        for item in changes:
+            item["change"] = storable(item["change"])
+            item["quote"] = storable(item["quote"])
+        for item in texts:
+            item["label"] = storable(item["label"])
+            item["text"] = storable(item["text"])
         why = ""
         if not changes and not texts and len(r["version"]) > versions.LONGEST:
             why = "This saved version is too long to read release notes for."

@@ -238,6 +238,26 @@ def test_notes_that_fail_for_one_version_are_written_for_the_others(
     assert "notes: Appliance 1.0 failed" in caplog.text and "a mistake in this app" in caplog.text
 
 
+def test_saved_notes_use_printable_text_on_the_page_and_phone(env, monkeypatch):  # noqa: F811
+    s, db = noted(env, monkeypatch, "Router")
+    pid = db.one("SELECT id FROM products")["id"]
+    db.run(
+        "INSERT INTO notes (product_id, version, changes, texts, made) VALUES (?, ?, ?, ?, ?)",
+        pid,
+        "1.0",
+        json.dumps([{"change": f"Fan {HALF}", "quote": f"Quiet {HALF}"}]),
+        json.dumps([{"label": f"Notes {HALF}", "text": f"Quiet {HALF}"}]),
+        notes.runs.now(),
+    )
+    client = TestClient(create_app(s, db), base_url=BASE)
+    page = client.get("/files")
+    assert page.status_code == 200 and f"Fan {ESCAPED}" in page.text
+    assert f"Quiet {ESCAPED}" in page.text and f"Notes {ESCAPED}" in page.text
+    [version] = client.get(f"/api/v1/products/{pid}/files").json()["versions"]
+    assert version["changes"] == [{"change": f"Fan {ESCAPED}", "quote": f"Quiet {ESCAPED}"}]
+    assert notes.for_page(db)[pid, "1.0"]["texts"][0]["text"] == f"Quiet {ESCAPED}"
+
+
 def test_half_a_character_in_a_document_or_an_answer_is_escaped(env, monkeypatch):  # noqa: F811
     s, db = noted(env, monkeypatch, "Router")
     read = {"texts": [["notes.txt", f"1.0 fixes the {HALF} fan"]], "error": None}
