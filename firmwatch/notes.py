@@ -23,7 +23,7 @@ from fieldkit import llm_cache, runs
 from fieldkit.db import DB
 from fieldkit.llm import LLM
 
-from . import files, sources
+from . import files, sources, versions
 from .documents import TEXT_LIMIT, TOTAL_LIMIT
 
 log = logging.getLogger(__name__)
@@ -174,7 +174,7 @@ def verified(answer: dict, texts: list[tuple[str, str]]) -> list[dict]:
 
 def write(db: DB, model: LLM, data: Path, p, version: str) -> bool:
     """Notes for one version; False when the model gave no answer (asked again next check)."""
-    texts = gather(db, data, p, version)
+    texts = gather(db, data, p, version) if len(version) <= versions.LONGEST else []
     changes: list[dict] = []
     if texts:
         body = "\n\n".join(f"=== {label} ===\n{text}" for label, text in texts)
@@ -242,7 +242,9 @@ def for_page(db: DB) -> dict[tuple[int, str], dict]:
     for r in db.all("SELECT * FROM notes"):
         changes, texts = json.loads(r["changes"]), json.loads(r["texts"])
         why = ""
-        if not changes:
+        if not changes and not texts and len(r["version"]) > versions.LONGEST:
+            why = "This saved version is too long to read release notes for."
+        elif not changes:
             why = (
                 "The vendor's texts say nothing about what this version changes."
                 if texts

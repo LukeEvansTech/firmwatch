@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from firmwatch import config
 from firmwatch import db as store
-from firmwatch import files, notes, sources, status, sweep
+from firmwatch import files, notes, sources, status, sweep, versions
 from firmwatch.web import create_app
 from test_app import BASE, env, product, vendor  # noqa: F401  # pylint: disable=unused-import
 
@@ -198,6 +198,21 @@ def noted(env, monkeypatch, *names):  # noqa: F811
         text = b"1.0 fixes the fan"
         files.save(db, s.common.db_path.parent, p, "1.0", "notes.txt", "upload", [text])
     return s, db
+
+
+def test_a_long_saved_version_is_kept_without_reading_notes(env, monkeypatch):  # noqa: F811
+    s, db = noted(env, monkeypatch, "Router")
+    old = "1" * (versions.LONGEST + 1)
+    db.run("UPDATE files SET version = ?", old)
+    db.run("UPDATE products SET notes_url = ?", FILE)
+    reads = []
+    monkeypatch.setattr(sources, "fetch", lambda url: reads.append(url) or "")
+    monkeypatch.setattr(notes, "_read_apart", lambda *a: pytest.fail("unexpected file read"))
+    for _ in range(2):
+        sweep.run(db, s)
+    row = db.one("SELECT product_id, version FROM files")
+    assert row["version"] == old and not reads
+    assert "too long" in notes.for_page(db)[row["product_id"], old]["why_none"]
 
 
 def test_notes_that_fail_for_one_version_are_written_for_the_others(
