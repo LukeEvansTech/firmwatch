@@ -1,7 +1,7 @@
 """How a vendor page is read: its words, its links, and the bounds on each. Every page, product
 and link here is invented."""
 
-import time
+from multiprocessing import get_context
 
 import pytest
 from fieldkit import runs
@@ -38,16 +38,30 @@ def test_only_the_first_part_of_a_long_document_is_read(monkeypatch):
 
 
 @pytest.mark.parametrize("part", ["<script>", "<", "<a ", "<!--", "File Name:</dt><dd", "BIOS_"])
-def test_a_page_of_one_repeated_part_is_read_in_seconds(monkeypatch, part):
+def test_a_page_of_one_repeated_part_is_read_in_seconds(part):
+    child = get_context("spawn").Process(target=_read_page, args=(part,))
+    child.start()
+    child.join(20)
+    if child.is_alive():
+        child.kill()
+        child.join()
+        pytest.fail("reading the page took over 20 seconds")
+    assert child.exitcode == 0
+
+
+def _read_page(part):
     page = part * (300_000 // len(part))
-    monkeypatch.setattr(sources, "fetch", lambda _url: page)
-    started = time.monotonic()
-    sources.page_text(page)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(sources, "fetch", lambda _url: page)
+        _check_readers(page)
+
+
+def _check_readers(page):
+    assert isinstance(sources.page_text(page), str)
     with pytest.raises(ValueError, match="no BIOS file name"):
         sources.supermicro(page, "bios")
     with pytest.raises(ValueError, match="no link"):
         files.link({"file": "fw_{version}", "url": URL, "reader": "supermicro"}, "1.2")
-    assert time.monotonic() - started < 20
 
 
 def test_a_pattern_that_takes_too_long_is_a_failed_read(monkeypatch):
