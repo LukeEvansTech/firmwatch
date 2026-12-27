@@ -340,7 +340,6 @@ def test_a_model_retry_keeps_the_result_of_a_failed_file_read(
 
     def ask(_db, _model, prompt, **_kwargs):
         asked.append(prompt)
-        return None
 
     monkeypatch.setattr(notes, "_read_apart", read)
     monkeypatch.setattr(notes.llm_cache, "ask", ask)
@@ -377,5 +376,5 @@ def test_each_upload_keeps_its_own_document_result(env, monkeypatch):  # noqa: F
         return json.dumps({"texts": [[label, "Release information"]], "error": None}).encode()
 
     monkeypatch.setattr(notes, "_read_apart", read)
-    assert notes.gather(db, data, p, "1.0") == []
+    assert not notes.gather(db, data, p, "1.0")
     assert notes.gather(db, data, p, "1.0") == [("second.txt", "Release information")]

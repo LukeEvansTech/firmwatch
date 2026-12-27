@@ -114,7 +114,10 @@ def archive_texts(path: Path, label: str) -> tuple[list[tuple[str, str]], bool]:
 def _file_texts(db: DB, data: Path, f) -> list[tuple[str, str]]:
     """A model retry can use a stopped reader's result without opening the file again."""
     if f["partial"] is not None:
-        return [(name, text) for name, text in json.loads(f["partial"])]
+        cached = []
+        for name, text in json.loads(f["partial"]):
+            cached.append((name, text))
+        return cached
 
     docs, failed = archive_texts(files.path(data, f), f["name"])
     if failed:

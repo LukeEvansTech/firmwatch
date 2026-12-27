@@ -19,9 +19,9 @@ def test_one_search_tries_links_before_file_names(monkeypatch):
     searches = []
     run = subprocess.run
 
-    def record(*args, **kwargs):
+    def record(*args, check=False, **kwargs):
         searches.append((json.loads(kwargs["input"])[1], kwargs["timeout"]))
-        return run(*args, **kwargs)
+        return run(*args, check=check, **kwargs)
 
     monkeypatch.setattr(subprocess, "run", record)
     row = {"file": "board_{version}", "url": BASE, "reader": "supermicro"}
@@ -51,3 +51,25 @@ def test_a_late_search_leaves_the_next_file_to_be_saved(env, vendor, monkeypatch
     assert asked == [BASE + "/1.2.zip"]
     assert [row["product"] for row in db.all("SELECT product FROM files")] == ["Router"]
     assert not list(files.root(s.common.db_path.parent).rglob("*.part"))
+
+
+def test_a_file_pattern_timeout_allows_other_downloads(env, vendor, monkeypatch):  # noqa: F811
+    s, db, state = env
+    served, _ = vendor
+    for name, rule in (("First", "fw_{version}"), ("Next", BASE + "/next")):
+        store.add(db, product(name=name, reader="mikrotik", url=BASE, file=rule))
+        state["latest"][name] = "1.2"
+    served[BASE + "/next"] = (b"firmware",)
+    monkeypatch.setattr(sweep.sources, "fetch", lambda url: '<a href="fw_1.2">File</a>')
+    calls = []
+
+    def timeout(args, **kwargs):
+        calls.append(kwargs["timeout"])
+        raise subprocess.TimeoutExpired(args, kwargs["timeout"])
+
+    monkeypatch.setattr(subprocess, "run", timeout)
+    sweep.run(db, s)
+    assert calls == [sweep.sources.SEARCH_SECONDS]
+    why = db.one("SELECT file_error FROM products WHERE name = 'First'")["file_error"]
+    assert "file pattern took over" in why
+    assert db.one("SELECT product FROM files")["product"] == "Next"

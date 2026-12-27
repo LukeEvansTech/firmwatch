@@ -231,7 +231,9 @@ def test_notes_skip_a_kept_version_over_the_limit(env, monkeypatch, caplog):  # 
     assert gathered == [limit]
     source = db.one("SELECT * FROM run_sources WHERE run_id = ? AND name = ?", run_id, notes.SOURCE)
     assert source["count"] == 1
-    assert source["error"] == f"no notes for Appliance (version longer than {len(limit)} characters)"
+    assert (
+        source["error"] == f"no notes for Appliance (version longer than {len(limit)} characters)"
+    )
     assert limit + "1" not in caplog.text
 
 
@@ -299,9 +301,7 @@ def test_half_a_character_in_a_document_or_an_answer_is_escaped(env, monkeypatch
 
 
 @pytest.mark.parametrize("partial", [False, True])
-def test_a_stopped_reader_is_not_repeated_on_a_model_retry(
-    env, monkeypatch, partial  # noqa: F811
-):
+def test_a_stopped_reader_is_not_repeated_on_a_model_retry(env, monkeypatch, partial):  # noqa: F811
     s, db = noted(env, monkeypatch, "Router")
     monkeypatch.setattr(sources, "fetch", lambda _url: "1.0 fixes the fan")
     opened, asked = [], []

@@ -158,8 +158,8 @@ def test_only_one_readable_version_comes_back_from_the_pattern_worker(monkeypatc
     run = subprocess.run
     replies = []
 
-    def search(*args, **kwargs):
-        result = run(*args, **kwargs)
+    def search(*args, check=False, **kwargs):
+        result = run(*args, check=check, **kwargs)
         replies.append(json.loads(result.stdout))
         return result
 
