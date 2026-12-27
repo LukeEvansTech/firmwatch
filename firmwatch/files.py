@@ -187,7 +187,7 @@ def save(  # pylint: disable=too-many-arguments,too-many-positional-arguments
                     raise Stale()
             file_id = c.execute(
                 "INSERT INTO files (product_id, product, version, name, size, sha256, origin,"
-                " saved) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                " saved, instance) VALUES (?, ?, ?, ?, ?, ?, ?, ?, hex(randomblob(16)))",
                 (p["id"], p["name"], version, name, size, digest.hexdigest(), origin, runs.now()),
             ).lastrowid
             # the file that could not be fetched is here now, and no check asks for it again

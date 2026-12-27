@@ -17,7 +17,6 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable
 from pathlib import Path
 
 from fieldkit import llm_cache, runs
@@ -98,47 +97,40 @@ def _read_apart(path: Path, label: str) -> bytes:
     return out
 
 
-def archive_texts(
-    path: Path,
-    label: str,
-    stopped: Callable[[list[tuple[str, str]]], None] | None = None,
-) -> list[tuple[str, str]]:
-    """Keep any documents read before an error. A reader that cannot be started raises,
-    so that is tried again."""
+def archive_texts(path: Path, label: str) -> tuple[list[tuple[str, str]], bool]:
+    """Documents read and whether the reader failed. If it could not start, raise so the next
+    check tries again."""
     try:
         read = json.loads(_read_apart(path, label))
-        error = read["error"]
+        if read["error"]:
+            log.warning("notes: %s unreadable: %s", label, read["error"])
         texts = [(str(name), storable(str(text))[:TEXT_LIMIT]) for name, text in read["texts"]]
+        return texts, bool(read["error"])
     except (KeyError, RecursionError, TypeError, ValueError) as e:
         log.warning("notes: %s gave no documents: %s", label, e)
-        texts = []
-    else:
-        if not error:
-            return texts
-        log.warning("notes: %s unreadable: %s", label, error)
-    if stopped:
-        stopped(texts)
-    return texts
+        return [], True
 
 
 def _file_texts(db: DB, data: Path, f) -> list[tuple[str, str]]:
     """A model retry can use a stopped reader's result without opening the file again."""
-    row = db.one("SELECT texts FROM stopped_reads WHERE file_id = ?", f["id"])
-    if row:
-        return [(name, text) for name, text in json.loads(row["texts"])]
+    if f["partial"] is not None:
+        return [(name, text) for name, text in json.loads(f["partial"])]
 
-    def remember(texts: list[tuple[str, str]]) -> None:
-        # A file might have been deleted and its number used again during the read.
+    docs, failed = archive_texts(files.path(data, f), f["name"])
+    if failed:
+        # Keep even an empty result for a model retry. Each upload has its own
+        # instance, including another copy of the same bytes.
         db.run(
-            "INSERT OR IGNORE INTO stopped_reads (file_id, texts)"
-            " SELECT id, ? FROM files WHERE id = ? AND sha256 = ? AND name = ?",
-            json.dumps(texts),
+            "INSERT OR REPLACE INTO document_failures (file_id, sha256, texts)"
+            " SELECT id, sha256, ? FROM files"
+            " WHERE id = ? AND sha256 = ? AND name = ? AND instance = ?",
+            json.dumps(docs),
             f["id"],
             f["sha256"],
             f["name"],
+            f["instance"],
         )
-
-    return archive_texts(files.path(data, f), f["name"], remember)
+    return docs
 
 
 def vendor_text(url: str, version: str) -> str:
@@ -175,7 +167,11 @@ def gather(db: DB, data: Path, p, version: str) -> list[tuple[str, str]]:
         except Exception as e:  # pylint: disable=broad-exception-caught
             log.warning("notes: %s release notes page: %s", p["name"], type(e).__name__)
     for f in db.all(
-        "SELECT * FROM files WHERE product_id = ? AND version = ? ORDER BY saved", p["id"], version
+        "SELECT f.*, d.texts AS partial FROM files f LEFT JOIN document_failures d"
+        " ON d.file_id = f.id AND d.sha256 = f.sha256"
+        " WHERE f.product_id = ? AND f.version = ? ORDER BY f.saved",
+        p["id"],
+        version,
     ):
         texts += _file_texts(db, data, f)
     kept, total = [], 0

@@ -161,9 +161,10 @@ CREATE TABLE IF NOT EXISTS files (
     saved TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS files_product ON files (product_id, version);
--- Even a reader stopped part way through a file may have found some documents.
-CREATE TABLE IF NOT EXISTS stopped_reads (
+-- The texts, if any, read before a file's document reader stopped early.
+CREATE TABLE IF NOT EXISTS document_failures (
     file_id INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+    sha256 TEXT NOT NULL,
     texts TEXT NOT NULL
 );
 -- A release a person chose not to install on one device, and why. It covers that version only:
@@ -200,8 +201,8 @@ CREATE TABLE IF NOT EXISTS notes (
 
 
 def migrate(c: sqlite3.Connection) -> None:
-    # A deleted product's number can be reused, and two skips can share a second.
-    for table in ("products", "skips"):
+    # Product and file numbers can be reused, and two skips can share a second.
+    for table in ("products", "skips", "files"):
         add_column(c, table, "instance", "TEXT NOT NULL DEFAULT ''")
         c.execute(
             f"UPDATE {table} SET instance = hex(randomblob(16)) WHERE instance = ''"

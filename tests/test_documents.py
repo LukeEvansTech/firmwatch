@@ -223,7 +223,9 @@ def test_the_memory_limit_holds():
 def test_the_real_reader_reads_a_small_archive(tmp_path, caplog):
     members = {"pkg/Readme.txt": b"1.0 fixes the fan \xe2\x80\x94 at last", "pkg/fw.bin": b"\0"}
     path = saved(tmp_path, packed(members | {"pkg/notes.pdf": pdf("Adds event logs")}))
-    assert notes.archive_texts(path, "fw.zip") == [
+    found, failed = notes.archive_texts(path, "fw.zip")
+    assert not failed
+    assert found == [
         ("fw.zip › pkg/Readme.txt", "1.0 fixes the fan — at last"),
         ("fw.zip › pkg/notes.pdf", "Adds event logs"),
     ]
@@ -232,7 +234,7 @@ def test_the_real_reader_reads_a_small_archive(tmp_path, caplog):
 
 def test_the_real_reader_names_the_error_of_a_file_it_cannot_read(tmp_path, caplog):
     path = saved(tmp_path, b"not a PDF", "notes.pdf")
-    assert notes.archive_texts(path, "notes.pdf") == []
+    assert notes.archive_texts(path, "notes.pdf") == ([], True)
     assert "notes: notes.pdf unreadable: " in caplog.text
 
 
@@ -262,7 +264,7 @@ def test_a_reader_that_fails_gives_no_documents(tmp_path, monkeypatch, caplog, f
     code, why = FAILURES[failure]
     stand_in(monkeypatch, code)
     monkeypatch.setattr(notes, "DEADLINE", 1 if why.endswith("-9") else 60)
-    assert notes.archive_texts(tmp_path / "fw.zip", "fw.zip") == []
+    assert notes.archive_texts(tmp_path / "fw.zip", "fw.zip") == ([], True)
     [line] = caplog.messages
     assert line.startswith("notes: fw.zip gave no documents: ") and why in line
 
@@ -275,7 +277,8 @@ def test_the_reader_is_given_a_path_and_a_label_and_no_setting(tmp_path, monkeyp
         "seen = [['args', ' '.join(sys.argv[1:])], ['env', ' '.join(os.environ)]]\n"
         "print(json.dumps({'texts': seen, 'error': None}))",
     )
-    args, given = notes.archive_texts(tmp_path / "fw.zip", "fw.zip")
+    (args, given), failed = notes.archive_texts(tmp_path / "fw.zip", "fw.zip")
+    assert not failed
     assert args == ("args", f"{tmp_path / 'fw.zip'} fw.zip")
     assert "FIRMWATCH" not in given[1]
 
@@ -312,3 +315,67 @@ def test_a_reader_that_cannot_be_started_is_tried_at_the_next_check(tmp_path, mo
     monkeypatch.setattr(notes, "READER", (str(tmp_path / "missing"),))
     with pytest.raises(OSError):
         notes.archive_texts(tmp_path / "fw.zip", "fw.zip")
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_a_model_retry_keeps_the_result_of_a_failed_file_read(
+    env, monkeypatch, partial  # noqa: F811
+):
+    _, db, state = env
+    monkeypatch.setenv("FIRMWATCH_LLM_URL", BASE)
+    s = config.load()
+    data = s.common.db_path.parent
+    pid = store.add(db, product(name="Router", reader="mikrotik", url=BASE))
+    state["latest"]["Router"] = "1.0"
+    p = db.one("SELECT * FROM products WHERE id = ?", pid)
+    file_id = files.save(db, data, p, "1.0", "fw.zip", "upload", [b"first"])
+    monkeypatch.setattr(notes.sources, "fetch", lambda _url: "Version 1.0 fixes the fan")
+    opened, asked = [], []
+
+    def read(_path, label):
+        opened.append(label)
+        if partial:
+            return json.dumps({"texts": [[label, "First document"]], "error": "EOFError"}).encode()
+        raise ValueError("reader stopped")
+
+    def ask(_db, _model, prompt, **_kwargs):
+        asked.append(prompt)
+        return None
+
+    monkeypatch.setattr(notes, "_read_apart", read)
+    monkeypatch.setattr(notes.llm_cache, "ask", ask)
+    sweep.run(db, s)
+    db = store.open_db(s.common.db_path)
+    sweep.run(db, s)
+    assert opened == ["fw.zip"] and len(asked) == 2
+    assert asked[0] == asked[1] and "fixes the fan" in asked[1]
+    assert ("First document" in asked[1]) == partial
+    assert not notes.for_page(db)
+
+    assert files.delete(db, data, file_id)
+    files.save(db, data, p, "1.0", "fw.zip", "upload", [b"second"])
+    monkeypatch.setattr(notes.llm_cache, "ask", lambda *_a, **_k: {"changes": []})
+    sweep.run(db, s)
+    assert opened == ["fw.zip", "fw.zip"]
+    assert (pid, "1.0") in notes.for_page(db)
+
+
+def test_each_upload_keeps_its_own_document_result(env, monkeypatch):  # noqa: F811
+    s, db, _ = env
+    data = s.common.db_path.parent
+    pid = store.add(db, product(name="Router", reader="none"))
+    p = db.one("SELECT * FROM products WHERE id = ?", pid)
+    body = [b"Release information"]
+    file_id = files.save(db, data, p, "1.0", "first.pdf", "upload", body)
+
+    def read(_path, label):
+        if label == "first.pdf":
+            assert files.delete(db, data, file_id)
+            new = files.save(db, data, p, "1.0", "second.txt", "upload", body)
+            assert new == file_id
+            raise ValueError("reader stopped")
+        return json.dumps({"texts": [[label, "Release information"]], "error": None}).encode()
+
+    monkeypatch.setattr(notes, "_read_apart", read)
+    assert notes.gather(db, data, p, "1.0") == []
+    assert notes.gather(db, data, p, "1.0") == [("second.txt", "Release information")]
