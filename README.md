@@ -62,11 +62,17 @@ the same gateway as the pages.
 | `FIRMWATCH_SCHEDULE`                                              | `0 6 * * *`          | When the daily check runs (cron)                                |
 | `FIRMWATCH_TZ`                                                    | `Europe/London`      | Time zone of the schedule                                       |
 | `FIRMWATCH_PROMETHEUS_URL`                                        | none                 | Prometheus to read installed versions from                      |
-| `FIRMWATCH_PUBLIC_URL`, `FIRMWATCH_ALLOWED_HOSTS`                 | none                 | Hostnames the pages answer to; with neither, only this machine  |
+| `FIRMWATCH_PUBLIC_URL`, `FIRMWATCH_ALLOWED_HOSTS`                 | none                 | Extra `Host` names for pages and API. Local names by default.   |
 | `FIRMWATCH_BIND`                                                  | `127.0.0.1`          | Address `serve` listens on; the container image sets `0.0.0.0`  |
 | `FIRMWATCH_SMTP_HOST`, `FIRMWATCH_MAIL_FROM`, `FIRMWATCH_MAIL_TO` | none                 | The mail; off when unset                                        |
 | `FIRMWATCH_LLM_URL`, `FIRMWATCH_LLM_KEY`, `FIRMWATCH_LLM_MODEL`   | none, none, `claude` | The model for release notes (OpenAI-compatible); off when unset |
 | `APPRISE_URLS`                                                    | none                 | Alert channels (Pushover); off when unset                       |
+
+The `Host` check looks at the requested name. It cannot tell where the caller is.
+Keep the image's published port behind a gateway that signs people in. Set
+`FIRMWATCH_PUBLIC_URL` for the public name and list any other service names the
+gateway sends in `FIRMWATCH_ALLOWED_HOSTS`, separated by commas. Health and
+metrics probes need no entry.
 
 The rest are fieldkit's common settings (`config.Common`).
 
