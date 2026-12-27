@@ -134,7 +134,27 @@ def test_a_file_gives_a_fixed_number_of_documents_and_of_characters(tmp_path):
     long = {f"{n}/readme.txt": b"x" * 20_000 for n in range(5)}
     found, error = documents.read(saved(tmp_path, packed(long)), "fw")
     assert error is None
-    assert [len(text) for _, text in found] == [documents.TEXT_LIMIT] * 3
+    assert [len(text) for _, text in found] == [12_000, 12_000, 6_000]
+    assert sum(len(text) for _, text in found) == documents.TOTAL_LIMIT
+
+
+def test_a_full_version_starts_no_more_readers(env, monkeypatch):  # noqa: F811
+    s, db, _ = env
+    pid = store.add(db, product(name="Board", reader="none"))
+    p = db.one("SELECT * FROM products WHERE id = ?", pid)
+    data = s.common.db_path.parent
+    for n in range(4):
+        files.save(db, data, p, "1.0", f"{n}.txt", "upload", [b"text"])
+    opened = []
+
+    def read(_path, label):
+        opened.append(label)
+        return json.dumps({"texts": [[label, "x" * documents.TEXT_LIMIT]], "error": None}).encode()
+
+    monkeypatch.setattr(notes, "_read_apart", read)
+    found = notes.gather(db, data, p, "1.0")
+    assert sum(len(text) for _, text in found) == documents.TOTAL_LIMIT
+    assert len(opened) == 3
 
 
 def test_empty_documents_count_towards_the_number_opened(tmp_path):

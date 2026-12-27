@@ -147,7 +147,8 @@ def read(path: Path, label: str) -> tuple[list[tuple[str, str]], str | None]:
     total = 0
     try:
         for where, name, raw in _documents(path, label):
-            if text := _doc_text(name, raw).strip()[:TEXT_LIMIT]:
+            remaining = min(TEXT_LIMIT, TOTAL_LIMIT - total)
+            if text := _doc_text(name, raw).strip()[:remaining]:
                 found.append((where, text))
                 total += len(text)
             if total >= TOTAL_LIMIT:
