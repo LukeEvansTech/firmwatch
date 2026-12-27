@@ -21,7 +21,13 @@ Once a day, for each product:
    exporters already publish firmware as labels), or a version typed on the product's form.
    Prometheus is read again every 15 minutes, so a device that was updated stops showing as
    behind without waiting for the next check.
-3. **File**, kept for every version: fetched from the vendor when the product says where (an
+3. **Alert** once per new version per product, when a device may need it: one Pushover alert
+   per product and one mail per check, listing the new releases and then what is still
+   outstanding. A check that reads no vendor's version sends one quiet "Problem: the check
+   failed" alert, and no more until a check has worked. A mail that fails to send does the same
+   with "Problem: the mail failed". The alert says whether the file is already kept.
+   Check Files after the download, as there is no second alert when it finishes.
+4. **File**, kept for every version: fetched from the vendor when the product says where (an
    address with `{version}` in it, or a pattern picking the file's link off the vendor page),
    or uploaded by hand on the Files page when the vendor gates its downloads. A file that takes
    over an hour to fetch is left for the next check, and the Products page says so. Files are stored,
@@ -30,11 +36,6 @@ Once a day, for each product:
    pattern such as `BMC_.*{version}` and Firmwatch resolves the matching button's item ID.
    NVIDIA's downloader gives the file and its SHA-256; a file that does not match is not kept,
    and an address that is not a plain `https` one is not used.
-4. **Alert** once per new version per product, when a device may need it: one Pushover alert
-   per product and one mail per check, listing the new releases and then what is still
-   outstanding. A check that reads no vendor's version sends one quiet "Problem: the check
-   failed" alert, and no more until a check has worked. A mail that fails to send does the same
-   with "Problem: the mail failed".
 
 A product can also be set to "Not read" when its vendor shows versions only behind a sign-in or
 a script: it is listed with its link and never alerts.

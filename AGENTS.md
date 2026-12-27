@@ -5,7 +5,7 @@ alerts when a device falls behind. `README.md` covers what it does and how to ru
 holds what the code does not say.
 
 - Pipeline: `firmwatch/sweep.py` `run()` (every product's latest version, every device's
-  installed version, the files of new versions, alerts, then release notes). Release notes: `notes.py`
+  installed version, alerts, downloads, then release notes). Release notes in `notes.py`
   (the self-hosted model through fieldkit's `llm` and `llm_cache`; a change is kept only when its quote is in the vendor's texts). Vendor page readers: `sources.py`. Version comparison:
   `versions.py`. Installed versions from Prometheus: `installed.py` (also the latest version, from a `latest` label, for the `prometheus` reader). Where a device stands:
   `status.py`, the one place pages, alerts and metrics read it from; a skipped release
