@@ -201,6 +201,9 @@ def migrate(c: sqlite3.Connection) -> None:
         c.execute(
             f"UPDATE {table} SET instance = hex(randomblob(16)) WHERE instance = ''"
         )  # nosec B608
+    # A file's instance also names its directory. Keep the old numeric directories in place.
+    add_column(c, "files", "instance", "TEXT NOT NULL DEFAULT ''")
+    c.execute("UPDATE files SET instance = CAST(id AS TEXT) WHERE instance = ''")
     # Added in 0.2.0: where a product's file is fetched from, and why the last fetch failed.
     add_column(c, "products", "file", "TEXT NOT NULL DEFAULT ''")
     add_column(c, "products", "file_error", "TEXT")
@@ -220,7 +223,7 @@ class Refused(ValueError):
 
 
 class Stale(Exception):
-    """The product changed (or went) since the form was drawn; nothing was written."""
+    """The product or file changed (or went) since the form was drawn. Nothing was written."""
 
 
 def open_db(path: Path) -> DB:

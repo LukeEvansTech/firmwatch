@@ -42,6 +42,7 @@
         <td data-label="Delete">
           {% call fkp.fold("Delete…") %}
             <form method="post" action="/files/{{ f['id'] }}/delete">
+              <input type="hidden" name="instance" value="{{ f['instance'] }}" />
               {{ fkp.button("Delete " ~ f["name"] ~ " for good") }}
             </form>
           {% endcall %}

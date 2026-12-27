@@ -250,9 +250,18 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
         return RedirectResponse(f"/files#p{product_id}", status_code=303)
 
     @app.post("/files/{file_id}/delete", dependencies=writes)
-    def delete_file(file_id: int):
-        row = db.one("SELECT product_id FROM files WHERE id = ?", file_id)
-        if row is None or not files.delete(db, data, file_id):
+    def delete_file(request: Request, file_id: int, instance: str = Form("")):
+        try:
+            row = files.delete(db, data, file_id, instance)
+        except store.Stale:
+            return page(
+                request,
+                "refused.html",
+                "files",
+                code=409,
+                why="The file changed. Nothing was deleted.",
+            )
+        if row is None:
             raise gone()
         return RedirectResponse(f"/files#p{row['product_id'] or ''}", status_code=303)
 
