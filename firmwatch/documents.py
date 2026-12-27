@@ -48,8 +48,8 @@ def limit_memory() -> None:
     """Cap this process's memory at ``MEMORY_LIMIT``, or at a lower limit it already has."""
     if sys.platform != "linux":  # macOS, where the app is only developed, does not enforce it
         return
-    hard = resource.getrlimit(resource.RLIMIT_AS)[1]
-    limit = MEMORY_LIMIT if hard == resource.RLIM_INFINITY else min(MEMORY_LIMIT, hard)
+    inherited = resource.getrlimit(resource.RLIMIT_AS)
+    limit = min([MEMORY_LIMIT] + [n for n in inherited if n != resource.RLIM_INFINITY])
     resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
 
 
@@ -147,7 +147,8 @@ def read(path: Path, label: str) -> tuple[list[tuple[str, str]], str | None]:
     total = 0
     try:
         for where, name, raw in _documents(path, label):
-            if text := _doc_text(name, raw).strip()[:TEXT_LIMIT]:
+            remaining = min(TEXT_LIMIT, TOTAL_LIMIT - total)
+            if text := _doc_text(name, raw).strip()[:remaining]:
                 found.append((where, text))
                 total += len(text)
             if total >= TOTAL_LIMIT:

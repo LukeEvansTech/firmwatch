@@ -94,7 +94,7 @@ def link(p, version: str) -> str:
     if is_address(rule):
         return rule.replace("{version}", version)
     page = _Links()
-    page.feed(sources.fetch(p["url"]))
+    page.feed(sources.markup(sources.fetch(p["url"])))
     page.close()
     items = page.items if p["reader"] == "supermicro" else []
     regex = rule.replace("{version}", re.escape(version))

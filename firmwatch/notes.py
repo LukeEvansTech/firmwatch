@@ -17,6 +17,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 from fieldkit import llm_cache, runs
@@ -149,12 +150,11 @@ def vendor_text(url: str, version: str) -> str:
     return " … ".join(text[a:b] for a, b in spans)[:TEXT_LIMIT]
 
 
-def gather(db: DB, data: Path, p, version: str) -> list[tuple[str, str]]:
-    texts = []
+def _texts(db: DB, data: Path, p, version: str) -> Iterator[tuple[str, str]]:
     if p["url"]:
         try:
             if found := vendor_text(p["url"], version):
-                texts.append(("Vendor page", found))
+                yield "Vendor page", found
         except Exception as e:  # pylint: disable=broad-exception-caught
             log.warning("notes: %s vendor page: %s", p["name"], type(e).__name__)
     if notes_url := p["notes_url"]:
@@ -166,7 +166,7 @@ def gather(db: DB, data: Path, p, version: str) -> list[tuple[str, str]]:
             else:
                 found = vendor_text(url, version)
             if found:
-                texts.append(("Release notes page", found))
+                yield "Release notes page", found
         except Exception as e:  # pylint: disable=broad-exception-caught
             log.warning("notes: %s release notes page: %s", p["name"], type(e).__name__)
     for f in db.all(
@@ -176,13 +176,16 @@ def gather(db: DB, data: Path, p, version: str) -> list[tuple[str, str]]:
         p["id"],
         version,
     ):
-        texts += _file_texts(db, data, f)
+        yield from _file_texts(db, data, f)
+
+
+def gather(db: DB, data: Path, p, version: str) -> list[tuple[str, str]]:
     kept, total = [], 0
-    for label, text in texts:
-        if total >= TOTAL_LIMIT:
-            break
+    for label, text in _texts(db, data, p, version):
         kept.append((label, text[: TOTAL_LIMIT - total]))
         total += len(kept[-1][1])
+        if total >= TOTAL_LIMIT:
+            break
     return kept
 
 

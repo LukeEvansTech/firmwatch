@@ -13,6 +13,7 @@ import subprocess  # nosec B404: a fixed argument list, no shell
 import sys
 import threading
 import urllib.error
+import urllib.parse
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -71,12 +72,16 @@ class _Words(HTMLParser):
             self.found.append(data)
 
 
+def markup(raw: str) -> str:
+    """The same bounded page for words and links, including HTML inside feed sections."""
+    return raw[:LIMIT].replace("<![CDATA[", " ")
+
+
 def page_text(raw: str) -> str:
     """The words a person sees: scripts, styles and tags removed, entities decoded. Reads the
     first ``LIMIT`` characters, of a page and of a document in a kept file alike."""
     words = _Words()
-    # a feed keeps its HTML in CDATA sections, which the parser would leave out
-    words.feed(raw[:LIMIT].replace("<![CDATA[", " "))
+    words.feed(markup(raw))
     words.close()
     return re.sub(r"\s+", " ", "".join(words.found)).strip()
 
@@ -165,7 +170,22 @@ NVIDIA = re.compile(
 _NVIDIA_TRIES = 5  # a new release may leave a card out: look this many versions back
 # A file's address as the API gives it: https and printable ASCII with no space, so that it can
 # always be stored with the file and shown on the page.
-_NVIDIA_FILE = re.compile(r"https://[!-~]{1,2000}")
+_NVIDIA_FILE = re.compile(r"https://[!-~]+")
+
+
+def _file_address(url: object) -> bool:
+    if not isinstance(url, str) or len(url) > 2000 or not _NVIDIA_FILE.fullmatch(url):
+        return False
+    try:
+        parts = urllib.parse.urlsplit(url)
+        return (
+            bool(parts.hostname)
+            and parts.username is None
+            and not parts.netloc.endswith(":")
+            and parts.port != 0
+        )
+    except ValueError:
+        return False
 
 
 def _nvidia(page: str, **form: str):
@@ -198,7 +218,9 @@ def _nvidia_release(page: str, part: str, version: str = "") -> tuple[str, str, 
     for name in _nvidia(page, action="get_versions")["versions"]:
         m = re.match(r"\d+(?:\.\d+)+", name)
         if m and (not version or m.group() == version):
-            listed.append((versions.dotted(m.group()), m.group(), name))
+            key = versions.dotted(m.group())
+            if key is not None:
+                listed.append((key, m.group(), name))
     for _, number, name in sorted(listed, reverse=True)[:_NVIDIA_TRIES]:
         cards = _nvidia(page, action="get_distros", version=name)
         # an error is not "the card is not in this release"
@@ -230,7 +252,7 @@ def nvidia_file(page: str, part: str, version: str) -> tuple[str, str]:
         raise ValueError("NVIDIA's downloader answered in a new shape") from e
     if not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise ValueError("NVIDIA gives no SHA-256 for the file")
-    if not isinstance(url, str) or not _NVIDIA_FILE.fullmatch(url):
+    if not _file_address(url):
         raise ValueError("NVIDIA gives no plain https address for the file")
     return url, digest
 

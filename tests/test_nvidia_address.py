@@ -23,9 +23,10 @@ def answers(monkeypatch, url):
     monkeypatch.setattr(sources, "_nvidia", lambda page, action, **_: steps[action])
 
 
-def test_a_plain_https_address_is_used(monkeypatch):
-    answers(monkeypatch, FILE)
-    assert sources.nvidia_file(PAGE, "MCX631102AN-ADAT", "26.51.1002") == (FILE, SHA)
+@pytest.mark.parametrize("url", [FILE, FILE.ljust(2000, "a")])
+def test_a_plain_https_address_is_used(monkeypatch, url):
+    answers(monkeypatch, url)
+    assert sources.nvidia_file(PAGE, "MCX631102AN-ADAT", "26.51.1002") == (url, SHA)
 
 
 @pytest.mark.parametrize(
@@ -42,6 +43,11 @@ def test_a_plain_https_address_is_used(monkeypatch):
         pytest.param("https://www.mellanox.example/a\x00.zip", id="nul"),
         pytest.param("https://", id="nothing-after-the-scheme"),
         pytest.param("https://" + "a" * 2001, id="too-long"),
+        pytest.param(FILE.ljust(2001, "a"), id="one-over"),
+        pytest.param("https:///file", id="missing-host"),
+        pytest.param(FILE.replace("//", "//user@"), id="user"),
+        pytest.param(FILE.replace("/fw-", ":bad/fw-"), id="invalid-port"),
+        pytest.param(FILE.replace("/fw-", ":65536/fw-"), id="high-port"),
         pytest.param("", id="empty"),
         pytest.param(None, id="none"),
         pytest.param(7, id="number"),
