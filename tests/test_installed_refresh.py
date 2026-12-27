@@ -11,6 +11,110 @@ from firmwatch import installed, status, sweep, web
 from firmwatch.web import create_app
 from test_app import bmc, env, product  # noqa: F401  # pylint: disable=unused-import
 
+READ = installed.read  # the real one: ``env`` replaces it
+
+
+def test_the_first_vendor_read_is_a_baseline_even_if_the_query_failed(env):  # noqa: F811
+    s, db, state = env
+    bmc(db)
+    state["latest"]["Board X BMC"] = "1.0"
+    sweep.run(db, s)
+    [p] = status.products(db)
+    assert p.row["devices_error"] and p.row["alerted"] == "1.0"
+    state["installed"]["fw_info"] = {"node-a": "0.9"}
+    sweep.run(db, s)
+    assert state["pushed"] == []
+
+
+@pytest.mark.parametrize("bad", ["undefined", "bad value", "conflict"])
+def test_an_incomplete_fleet_keeps_the_release_due_until_recovery(
+    env, monkeypatch, bad  # noqa: F811
+):
+    s, db, state = env
+    bmc(db)
+    series = [{"node": "node-a", "bmc_version": "1.0"}, {"node": "node-b", "bmc_version": "1.0"}]
+    monkeypatch.setattr(installed, "read", READ)
+    monkeypatch.setattr(installed, "_series", lambda *_a: series)
+    state["latest"]["Board X BMC"] = "1.0"
+    sweep.run(db, s)
+
+    state["latest"]["Board X BMC"] = "2.0"
+    series[0]["bmc_version"] = "2.0"
+    if bad == "conflict":
+        series.append({"node": "node-b", "bmc_version": "2.0"})
+    else:
+        series[1]["bmc_version"] = bad
+    run_id = sweep.run(db, s)
+    [p] = status.products(db)
+    assert db.one("SELECT status FROM runs WHERE id = ?", run_id)["status"] == "partial"
+    assert [(d.name, d.installed) for d in p.devices] == [("node-a", "1.0"), ("node-b", "1.0")]
+    assert p.row["devices_error"] and p.row["alerted"] == "1.0"
+    assert state["pushed"] == []
+
+    del series[2:]
+    series[1]["bmc_version"] = "1.0"
+    sweep.run(db, s)
+    [p] = status.products(db)
+    assert p.row["devices_error"] is None and p.row["alerted"] == "2.0"
+    assert [d.name for d in p.behind] == ["node-b"]
+    assert state["pushed"] == ["New firmware: Board X BMC"]
+
+
+@pytest.mark.parametrize(
+    "incomplete",
+    [
+        None,
+        {"v": "1.0"},
+        {"node": " ", "v": "1.0"},
+        {"node": "node-b"},
+        {"node": "node-b", "v": ""},
+        {"node": "node-b", "v": " UnKnown "},
+    ],
+)
+def test_every_series_needs_both_labels(monkeypatch, incomplete):
+    series = [{"node": "node-a", "v": "2.0"}, incomplete]
+    monkeypatch.setattr(installed, "_series", lambda *_a: series)
+    with pytest.raises(installed.IncompleteFleet):
+        installed.read("http://prometheus.example.test", "q", "node", "v")
+
+
+@pytest.mark.parametrize("first, second", [("1.0", "2.0"), ("2.0", "1.0")])
+def test_conflicting_versions_fail_in_either_order(monkeypatch, first, second):
+    series = [{"node": "node-a", "v": first}, {"node": "node-a", "v": second}]
+    monkeypatch.setattr(installed, "_series", lambda *_a: series)
+    with pytest.raises(ValueError, match="conflicting versions"):
+        installed.read("http://prometheus.example.test", "q", "node", "v")
+
+
+def test_duplicate_series_that_agree_count_as_one_device(monkeypatch):
+    series = [{"node": "node-a", "v": "1.0", "replica": r} for r in ("a", "b")]
+    monkeypatch.setattr(installed, "_series", lambda *_a: series)
+    assert installed.read("http://prometheus.example.test", "q", "node", "v") == {"node-a": "1.0"}
+
+
+def test_a_partial_answer_only_defers_its_own_product(env, monkeypatch):  # noqa: F811
+    s, db, state = env
+    bmc(db)
+    store.add(
+        db,
+        product(
+            name="Gateway",
+            url="https://vendor.example/g",
+            reader="pattern",
+            pattern=r"[0-9.]+",
+            installed="1.0",
+        ),
+    )
+    monkeypatch.setattr(installed, "read", READ)
+    series = [{"node": "node-a", "bmc_version": "unknown"}]
+    monkeypatch.setattr(installed, "_series", lambda *_a: series)
+    for v in ("1.0", "2.0"):
+        state["latest"].update({"Board X BMC": v, "Gateway": v})
+        sweep.run(db, s)
+    board, gateway = status.products(db)
+    assert board.row["alerted"] == "1.0" and gateway.row["alerted"] == "2.0"
+    assert state["pushed"] == ["New firmware: Gateway"]
+
 
 def test_an_update_shows_before_the_next_check_and_records_no_run(env):  # noqa: F811
     s, db, state = env
