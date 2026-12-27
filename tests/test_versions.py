@@ -1,5 +1,7 @@
 """Version comparison per scheme, and each reader against a saved vendor page."""
 
+import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -150,6 +152,22 @@ def test_apc_summary_card():
     # the beacon script on the page says snippetVersion=12; scripts are not page text
     with pytest.raises(ValueError):
         sources.apc("<script>window.BOOMR.snippetVersion=12</script>")
+
+
+def test_only_one_readable_version_comes_back_from_the_pattern_worker(monkeypatch):
+    run = subprocess.run
+    replies = []
+
+    def search(*args, **kwargs):
+        result = run(*args, **kwargs)
+        replies.append(json.loads(result.stdout))
+        return result
+
+    monkeypatch.setattr(subprocess, "run", search)
+    page = " ".join(["7.2", "7.10", "7.9", "1" * 61] * 20)
+    assert sources.pattern(page, r"([\d.]+)", "dotted") == "7.10"
+    assert sources.pattern("A3 A7 B9", r"[AB]\d", "prefixed") == "A7"
+    assert replies == ["7.10", "A7"]
 
 
 def test_ssd_pages_by_the_products_pattern():

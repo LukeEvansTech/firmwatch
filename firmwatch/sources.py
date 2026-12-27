@@ -14,6 +14,7 @@ import sys
 import threading
 import urllib.error
 from html.parser import HTMLParser
+from pathlib import Path
 
 from fieldkit import net
 
@@ -251,33 +252,54 @@ def read(product) -> str:
 
 _SEARCH = """
 import json, re, sys
-regex, text = json.load(sys.stdin)
-found = [m.group(1) if m.groups() else m.group(0) for m in re.finditer(regex, text)]
-json.dump([v for v in found if v], sys.stdout)  # not an optional group that took no part
+sys.path.insert(0, sys.argv[1])
+from firmwatch import versions
+from firmwatch.documents import limit_memory
+
+def candidates(regex, text):
+    pattern = re.compile(regex)
+    group = 1 if pattern.groups else 0
+    for match in pattern.finditer(text):
+        start, end = match.span(group)
+        if 0 < end - start <= versions.LONGEST:
+            yield match.group(group)
+
+limit_memory()
+regex, text, scheme = json.load(sys.stdin)
+json.dump(versions.newest(scheme, candidates(regex, text)), sys.stdout)
 """
 
 
-def _search(regex: str, text: str) -> list[str]:
-    """What a product's own pattern finds. It runs in a process of its own, because Python can
-    stop a process that takes too long but not a search."""
+def _search(regex: str, text: str, scheme: str) -> str | None:
+    """Find the newest version in a child process so the whole search has one deadline."""
+    root = str(Path(__file__).resolve().parent.parent)
     try:
         done = subprocess.run(  # nosec B603
-            [sys.executable, "-I", "-c", _SEARCH],
-            input=json.dumps([regex, text]),
-            capture_output=True,
+            [sys.executable, "-I", "-S", "-c", _SEARCH, root],
+            input=json.dumps([regex, text, scheme]),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
             text=True,
             timeout=SEARCH_SECONDS,
             check=True,
         )
     except subprocess.TimeoutExpired as e:
         raise ValueError(f"the product's pattern took over {SEARCH_SECONDS} seconds") from e
-    return json.loads(done.stdout)
+    except subprocess.CalledProcessError as e:
+        raise ValueError("the product's pattern could not be read") from e
+    # One JSON string, at most two six-character escapes per character, or null.
+    if len(done.stdout) > 12 * versions.LONGEST + 2:
+        raise ValueError("unexpected pattern result")
+    best = json.loads(done.stdout)
+    if best is not None and (not isinstance(best, str) or len(best) > versions.LONGEST):
+        raise ValueError("unexpected pattern result")
+    return best
 
 
 def pattern(raw: str, regex: str, scheme: str) -> str:
     """The newest version on a page that lists several, found by the product's own pattern
     (``VDV1\\d{4}``). The pattern's first group, or its whole match, is the version."""
-    best = versions.newest(scheme, _search(regex, page_text(raw)))
+    best = _search(regex, page_text(raw), scheme)
     if best is None:
         raise ValueError("the product's pattern matched nothing readable on the page")
     return best

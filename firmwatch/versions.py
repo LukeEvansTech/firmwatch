@@ -8,7 +8,7 @@ page says so, rather than calling a device current or behind on a guess. So is o
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 Key = tuple
 
@@ -101,7 +101,7 @@ def newer(scheme: str, a: str | None, b: str | None) -> bool | None:
     return ka > kb
 
 
-def newest(scheme: str, found: list[str]) -> str | None:
+def newest(scheme: str, found: Iterable[str]) -> str | None:
     """The newest readable version among those a page lists, or None if none is readable."""
     best: str | None = None
     for v in found:
