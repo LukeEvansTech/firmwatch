@@ -46,7 +46,9 @@ def test_an_incomplete_fleet_keeps_the_release_due_until_recovery(
         series[1]["bmc_version"] = bad
     run_id = sweep.run(db, s)
     [p] = status.products(db)
-    assert db.one("SELECT status FROM runs WHERE id = ?", run_id)["status"] == "partial"
+    run = db.one("SELECT status, alerts FROM runs WHERE id = ?", run_id)
+    assert run["status"] == "partial"
+    assert run["alerts"] == "1 release waiting for installed versions"
     assert [(d.name, d.installed) for d in p.devices] == [("node-a", "1.0"), ("node-b", "1.0")]
     assert p.row["devices_error"] and p.row["alerted"] == "1.0"
     assert state["pushed"] == []
@@ -74,7 +76,7 @@ def test_an_incomplete_fleet_keeps_the_release_due_until_recovery(
 def test_every_series_needs_both_labels(monkeypatch, incomplete):
     series = [{"node": "node-a", "v": "2.0"}, incomplete]
     monkeypatch.setattr(installed, "_series", lambda *_a: series)
-    with pytest.raises(installed.IncompleteFleet):
+    with pytest.raises(installed.IncompleteFleet, match="label"):
         installed.read("http://prometheus.example.test", "q", "node", "v")
 
 
@@ -114,6 +116,25 @@ def test_a_partial_answer_only_defers_its_own_product(env, monkeypatch):  # noqa
     board, gateway = status.products(db)
     assert board.row["alerted"] == "1.0" and gateway.row["alerted"] == "2.0"
     assert state["pushed"] == ["New firmware: Gateway"]
+
+
+def test_an_outage_still_announces_the_release(env, monkeypatch):  # noqa: F811
+    s, db, state = env
+    bmc(db)
+    state["latest"]["Board X BMC"] = "1.0"
+    state["installed"]["fw_info"] = {"node-a": "1.0"}
+    sweep.run(db, s)
+
+    def unavailable(*_args):
+        raise ValueError("no answer")
+
+    state["latest"]["Board X BMC"] = "2.0"
+    monkeypatch.setattr(installed, "read", READ)
+    monkeypatch.setattr(installed, "_series", unavailable)
+    sweep.run(db, s)
+    [p] = status.products(db)
+    assert p.row["devices_error"] and p.row["alerted"] == "2.0"
+    assert state["pushed"] == ["New firmware: Board X BMC"]
 
 
 def test_an_update_shows_before_the_next_check_and_records_no_run(env):  # noqa: F811

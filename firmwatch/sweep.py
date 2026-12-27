@@ -73,7 +73,14 @@ def _run(db: DB, s: Settings, trigger: str, notify_on: bool) -> int:
         rows = db.all("SELECT * FROM products ORDER BY name")  # read under the lock
         vendors = [_latest(db, s, run_id, p) for p in rows if p["reader"] != "none"]
         incomplete = _installed(db, s, run_id, [p for p in rows if p["query"]])
-        result = deliver(db, s, _due(db, incomplete)) if notify_on else "off"
+        result = "off"
+        if notify_on:
+            due, waiting = _due(db, incomplete)
+            result = deliver(db, s, due)
+            if waiting:
+                noun = "release" if waiting == 1 else "releases"
+                held = f"{waiting} {noun} waiting for installed versions"
+                result = f"{result}, {held}" if due else held
         # After the alerts: a download and the model can be slow, and a release should not wait
         # on its file or its notes.
         _files(db, s, run_id)
@@ -250,11 +257,12 @@ def _files(db: DB, s: Settings, run_id: int) -> None:
         )
 
 
-def _due(db: DB, incomplete: set[str] | None = None) -> list[status.Product]:
+def _due(db: DB, incomplete: set[str]) -> tuple[list[status.Product], int]:
     """Products whose latest version moved since it was last handled and a device may need it.
     A first good read, or a move every device is already on or skips, is handled without an alert.
     """
     due = []
+    waiting = 0
     for prod in status.products(db):
         p = prod.row
         if p["reader"] == "none" or p["error"] or not p["latest"] or p["alerted"] == p["latest"]:
@@ -263,7 +271,8 @@ def _due(db: DB, incomplete: set[str] | None = None) -> list[status.Product]:
             continue  # the vendor went back to an older release: nothing new
         # An outage still warrants an alert with unknown versions. A partial answer
         # must not consume a release before we can tell which devices need it.
-        if p["alerted"] is not None and incomplete and p["instance"] in incomplete:
+        if p["alerted"] is not None and p["instance"] in incomplete:
+            waiting += 1
             continue
         nobody = prod.devices and all(d.state in ("current", "skipped") for d in prod.devices)
         if p["alerted"] is None or nobody:
@@ -281,7 +290,7 @@ def _due(db: DB, incomplete: set[str] | None = None) -> list[status.Product]:
             p["latest"],
         )
         due.append(prod)
-    return due
+    return due, waiting
 
 
 def _file_fact(p: dict, kept: bool) -> str:

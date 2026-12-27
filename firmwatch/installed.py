@@ -47,7 +47,11 @@ def read(prometheus_url: str, query: str, device_label: str, version_label: str)
         device, version = labels.get(device_label, ""), labels.get(version_label, "")
         if not isinstance(device, str) or not device.strip():
             raise IncompleteFleet("a series has no device label")
-        if not isinstance(version, str) or version.strip().lower() in PLACEHOLDERS:
+        if (
+            not isinstance(version, str)
+            or not version.strip()
+            or version.strip().lower() in PLACEHOLDERS
+        ):
             raise IncompleteFleet("a series has no label set to a version")
         try:
             version = versions.checked(version)
