@@ -7,6 +7,7 @@ import html
 import io
 import re
 import ssl
+import subprocess
 import urllib.error
 import zipfile
 
@@ -460,6 +461,28 @@ def test_a_file_pattern_picks_the_link_off_the_vendor_page(env, vendor, monkeypa
     sweep.run(db, s)
     [f] = db.all("SELECT * FROM files")
     assert (f["version"], f["name"]) == ("E2MU400", "drive_E2MU400.zip")
+
+
+def test_one_file_pattern_timeout_does_not_stop_other_downloads(env, vendor, monkeypatch):
+    s, db, state = env
+    served, _ = vendor
+    for name, rule in (("First", "fw_{version}"), ("Next", BASE + "/next")):
+        store.add(db, product(name=name, reader="mikrotik", url=BASE, file=rule))
+        state["latest"][name] = "1.2"
+    served[BASE + "/next"] = (b"firmware",)
+    monkeypatch.setattr(sweep.sources, "fetch", lambda url: '<a href="fw_1.2">File</a>')
+    calls = []
+
+    def timeout(args, **kwargs):
+        calls.append(kwargs["timeout"])
+        raise subprocess.TimeoutExpired(args, kwargs["timeout"])
+
+    monkeypatch.setattr(subprocess, "run", timeout)
+    sweep.run(db, s)
+    assert calls == [sweep.sources.SEARCH_SECONDS]
+    why = db.one("SELECT file_error FROM products WHERE name = 'First'")["file_error"]
+    assert "file pattern took over" in why
+    assert db.one("SELECT product FROM files")["product"] == "Next"
 
 
 def test_a_supermicro_file_pattern_picks_the_matching_download_button(env, vendor, monkeypatch):

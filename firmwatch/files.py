@@ -10,8 +10,11 @@ version just read). Files live under ``<data>/files/<id>/<name>``.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
+import subprocess  # nosec B404: a fixed argument list, no shell
+import sys
 import tempfile
 import time
 from collections.abc import Iterable
@@ -88,24 +91,60 @@ def is_address(rule: str) -> bool:
     return rule.startswith(("http://", "https://"))
 
 
+# Return only the index of the first match. All links and buttons share one deadline.
+_FILE_SEARCH = """
+import json, re, sys
+from urllib.parse import urljoin
+
+regex, base, links, buttons, limit = json.load(sys.stdin)
+wanted = re.compile(regex, re.I)
+for index, href in enumerate(links):
+    url = urljoin(base, href)
+    if len(url) <= limit and wanted.search(url):
+        json.dump(["link", index], sys.stdout)
+        break
+else:
+    for index, (name, _) in enumerate(buttons):
+        if len(name) <= limit and wanted.search(name):
+            json.dump(["button", index], sys.stdout)
+            break
+    else:
+        json.dump(None, sys.stdout)
+"""
+
+
 def link(p, version: str) -> str:
     """The address of the file for ``version``, by the product's ``file`` setting."""
     rule = p["file"]
     if is_address(rule):
         return rule.replace("{version}", version)
-    wanted = re.compile(rule.replace("{version}", re.escape(version)), re.I)
+    regex = rule.replace("{version}", re.escape(version))
     page = _Links()
     page.feed(sources.fetch(p["url"]))
     page.close()
-    for href in page.hrefs:
-        url = urljoin(p["url"], href)
-        if len(url) <= LONGEST and wanted.search(url):
-            return url
-    if p["reader"] == "supermicro":
-        for name, item_id in page.items:
-            if len(name) <= LONGEST and wanted.search(name):
-                return urljoin(p["url"], f"/support/resources/getfile.php?SoftwareItemID={item_id}")
-    raise ValueError("no link on the vendor page matches the file pattern")
+    buttons = page.items if p["reader"] == "supermicro" else []
+    try:
+        done = subprocess.run(  # nosec B603
+            [sys.executable, "-I", "-c", _FILE_SEARCH],
+            input=json.dumps([regex, p["url"], page.hrefs, buttons, LONGEST]),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=sources.SEARCH_SECONDS,
+            check=True,
+        )
+    except subprocess.TimeoutExpired as e:
+        raise ValueError(f"the file pattern took over {sources.SEARCH_SECONDS} seconds") from e
+    except subprocess.CalledProcessError as e:
+        raise ValueError("the file pattern could not be read") from e
+    found = json.loads(done.stdout)
+    if found is None:
+        raise ValueError("no link on the vendor page matches the file pattern")
+    kind, index = found
+    if kind == "link":
+        return urljoin(p["url"], page.hrefs[index])
+    item_id = buttons[index][1]
+    return urljoin(p["url"], f"/support/resources/getfile.php?SoftwareItemID={item_id}")
 
 
 def save(  # pylint: disable=too-many-arguments,too-many-positional-arguments
