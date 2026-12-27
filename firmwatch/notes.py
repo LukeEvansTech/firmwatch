@@ -17,6 +17,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from fieldkit import llm_cache, runs
@@ -97,19 +98,47 @@ def _read_apart(path: Path, label: str) -> bytes:
     return out
 
 
-def archive_texts(path: Path, label: str) -> list[tuple[str, str]]:
-    """The documents in a kept file, read in a process with bounded memory and time. A reader that
-    fails gives none, like a file that holds none: the version's notes are written either way, and
-    the file is not opened at every check. One that cannot be started raises, so that is tried
-    again."""
+def archive_texts(
+    path: Path,
+    label: str,
+    stopped: Callable[[list[tuple[str, str]]], None] | None = None,
+) -> list[tuple[str, str]]:
+    """Keep any documents read before an error. A reader that cannot be started raises,
+    so that is tried again."""
     try:
         read = json.loads(_read_apart(path, label))
-        if read["error"]:
-            log.warning("notes: %s unreadable: %s", label, read["error"])
-        return [(str(name), storable(str(text))[:TEXT_LIMIT]) for name, text in read["texts"]]
+        error = read["error"]
+        texts = [(str(name), storable(str(text))[:TEXT_LIMIT]) for name, text in read["texts"]]
     except (KeyError, RecursionError, TypeError, ValueError) as e:
         log.warning("notes: %s gave no documents: %s", label, e)
-        return []
+        texts = []
+    else:
+        if not error:
+            return texts
+        log.warning("notes: %s unreadable: %s", label, error)
+    if stopped:
+        stopped(texts)
+    return texts
+
+
+def _file_texts(db: DB, data: Path, f) -> list[tuple[str, str]]:
+    """A model retry can use a stopped reader's result without opening the file again."""
+    row = db.one("SELECT texts FROM stopped_reads WHERE file_id = ?", f["id"])
+    if row:
+        return [(name, text) for name, text in json.loads(row["texts"])]
+
+    def remember(texts: list[tuple[str, str]]) -> None:
+        # A file might have been deleted and its number used again during the read.
+        db.run(
+            "INSERT OR IGNORE INTO stopped_reads (file_id, texts)"
+            " SELECT id, ? FROM files WHERE id = ? AND sha256 = ? AND name = ?",
+            json.dumps(texts),
+            f["id"],
+            f["sha256"],
+            f["name"],
+        )
+
+    return archive_texts(files.path(data, f), f["name"], remember)
 
 
 def vendor_text(url: str, version: str) -> str:
@@ -148,7 +177,7 @@ def gather(db: DB, data: Path, p, version: str) -> list[tuple[str, str]]:
     for f in db.all(
         "SELECT * FROM files WHERE product_id = ? AND version = ? ORDER BY saved", p["id"], version
     ):
-        texts += archive_texts(files.path(data, f), f["name"])
+        texts += _file_texts(db, data, f)
     kept, total = [], 0
     for label, text in texts:
         if total >= TOTAL_LIMIT:

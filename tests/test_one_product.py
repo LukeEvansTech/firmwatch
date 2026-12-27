@@ -276,3 +276,31 @@ def test_half_a_character_in_a_document_or_an_answer_is_escaped(env, monkeypatch
     assert got["texts"][0]["text"] == f"1.0 fixes the {ESCAPED} fan"
     page = TestClient(create_app(s, db), base_url=BASE).get("/files")
     assert page.status_code == 200 and f"Quieter {ESCAPED} fan." in page.text
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_a_stopped_reader_is_not_repeated_on_a_model_retry(
+    env, monkeypatch, partial  # noqa: F811
+):
+    s, db = noted(env, monkeypatch, "Router")
+    monkeypatch.setattr(sources, "fetch", lambda _url: "1.0 fixes the fan")
+    opened, asked = [], []
+
+    def read(_path, label):
+        opened.append(label)
+        if not partial:
+            raise ValueError("reader stopped")
+        return json.dumps({"texts": [[label, "Earlier document"]], "error": "End"}).encode()
+
+    def ask(_db, _model, prompt, **_kwargs):
+        asked.append(prompt)
+        return {"changes": []} if len(asked) == 3 else None
+
+    monkeypatch.setattr(notes, "_read_apart", read)
+    monkeypatch.setattr(notes.llm_cache, "ask", ask)
+    for _ in range(3):
+        sweep.run(db, s)
+    assert opened == ["notes.txt"]
+    assert len(asked) == 3 and len(set(asked)) == 1
+    assert ("Earlier document" in asked[-1]) == partial
+    assert db.one("SELECT 1 FROM notes")

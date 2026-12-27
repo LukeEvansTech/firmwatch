@@ -293,9 +293,9 @@ def test_a_file_whose_reader_fails_is_not_opened_again(env, monkeypatch):  # noq
     opened, asked = [], []
     real = notes.archive_texts
 
-    def archive_texts(path, label):
+    def archive_texts(path, label, *args):
         opened.append(label)
-        return real(path, label)
+        return real(path, label, *args)
 
     monkeypatch.setattr(notes, "archive_texts", archive_texts)
     monkeypatch.setattr(notes.llm_cache, "ask", lambda *_a, **_k: asked.append(1))
