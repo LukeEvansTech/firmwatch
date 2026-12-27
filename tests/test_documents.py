@@ -224,6 +224,9 @@ def test_the_reader_caps_its_memory_before_it_reads(tmp_path, monkeypatch, capsy
     monkeypatch.setattr(documents.resource, "getrlimit", lambda _what: (1000, 1000))
     documents.limit_memory()
     assert done[-1] == (documents.resource.RLIMIT_AS, (1000, 1000))
+    monkeypatch.setattr(documents.resource, "getrlimit", lambda _what: (500, none))
+    documents.limit_memory()
+    assert done[-1] == (documents.resource.RLIMIT_AS, (500, 500))
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="only Linux enforces the limit")
