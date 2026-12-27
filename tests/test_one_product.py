@@ -215,6 +215,26 @@ def test_a_long_saved_version_is_kept_without_reading_notes(env, monkeypatch):  
     assert "too long" in notes.for_page(db)[row["product_id"], old]["why_none"]
 
 
+def test_notes_skip_a_kept_version_over_the_limit(env, monkeypatch, caplog):  # noqa: F811
+    s, db = noted(env, monkeypatch, "Appliance", "Router")
+    limit = "v" * versions.LONGEST
+    db.run("UPDATE files SET version = ? WHERE product = 'Appliance'", limit + "1")
+    db.run("UPDATE files SET version = ? WHERE product = 'Router'", limit)
+    gathered = []
+
+    def gather(_db, _data, _product, version):
+        gathered.append(version)
+        return []
+
+    monkeypatch.setattr(notes, "gather", gather)
+    run_id = sweep.run(db, s)
+    assert gathered == [limit]
+    source = db.one("SELECT * FROM run_sources WHERE run_id = ? AND name = ?", run_id, notes.SOURCE)
+    assert source["count"] == 1
+    assert source["error"] == f"no notes for Appliance (version longer than {len(limit)} characters)"
+    assert limit + "1" not in caplog.text
+
+
 def test_notes_that_fail_for_one_version_are_written_for_the_others(
     env, monkeypatch, caplog  # noqa: F811
 ):

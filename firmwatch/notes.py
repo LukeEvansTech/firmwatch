@@ -249,15 +249,19 @@ def run(db: DB, model: LLM, data: Path, run_id: int) -> None:
         return
     started, made, failed = time.monotonic(), 0, []
     for p in rows:
+        version = p["kept"]
+        # write records why an overlong version was skipped without gathering any text.
+        too_long = len(version) > versions.LONGEST
+        label = f"(version longer than {versions.LONGEST} characters)" if too_long else version
         try:
-            done = write(db, model, data, p, p["kept"])
+            done = write(db, model, data, p, version)
         except Exception:  # pylint: disable=broad-exception-caught
-            log.exception("notes: %s %s failed", p["name"], p["kept"])
+            log.exception("notes: %s %s failed", p["name"], label)
             done = False
-        if done:
+        if done and not too_long:
             made += 1
         else:
-            failed.append(f"{p['name']} {p['kept']}")
+            failed.append(f"{p['name']} {label}")
     error = f"no notes for {', '.join(failed)}" if failed else None
     seconds = time.monotonic() - started
     if failed and not made:
