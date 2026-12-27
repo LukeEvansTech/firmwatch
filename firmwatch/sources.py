@@ -23,7 +23,7 @@ from . import versions
 _BARE = threading.Lock()  # one fetch at a time changes the agent
 LIMIT = 4_000_000  # vendor pages are 20 to 150 KB; anything far bigger is not the page
 PAGE_SECONDS = 120  # for one request for a page, from connecting to its last byte
-SEARCH_SECONDS = 20  # for a product's own pattern on its page, which takes well under one
+SEARCH_SECONDS = 20  # for one product pattern on a page or one file pattern on all its links
 
 
 def _page(url: str) -> str:
@@ -269,14 +269,46 @@ regex, text, scheme = json.load(sys.stdin)
 json.dump(versions.newest(scheme, candidates(regex, text)), sys.stdout)
 """
 
+_FILE_MATCH = """
+import json, re, sys
+from urllib.parse import urljoin
 
-def _search(regex: str, text: str, scheme: str) -> str | None:
-    """Find the newest version in a child process so the whole search has one deadline."""
-    root = str(Path(__file__).resolve().parent.parent)
+regex, (base, hrefs, names, longest) = json.load(sys.stdin)
+wanted = re.compile(regex, re.I)
+
+
+def first_match():
+    # Resolve one link at a time so the page address is stored only once.
+    for i, href in enumerate(hrefs):
+        try:
+            url = urljoin(base, href)
+        except ValueError:
+            continue
+        if len(url) <= longest and wanted.search(url):
+            return i
+    for i, name in enumerate(names, start=len(hrefs)):
+        if len(name) <= longest and wanted.search(name):
+            return i
+    return None
+
+
+json.dump(first_match(), sys.stdout)
+"""
+
+
+def _run_search(data: tuple, *, files: bool) -> str:
+    """Run one search in an isolated process with a deadline for the whole page."""
+    command = [sys.executable, "-I", "-S", "-c"]
+    if files:
+        command.append(_FILE_MATCH)
+        which = "file"
+    else:
+        command.extend([_SEARCH, str(Path(__file__).resolve().parent.parent)])
+        which = "product's"
     try:
         done = subprocess.run(  # nosec B603
-            [sys.executable, "-I", "-S", "-c", _SEARCH, root],
-            input=json.dumps([regex, text, scheme]),
+            command,
+            input=json.dumps(data),
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,
@@ -284,16 +316,32 @@ def _search(regex: str, text: str, scheme: str) -> str | None:
             check=True,
         )
     except subprocess.TimeoutExpired as e:
-        raise ValueError(f"the product's pattern took over {SEARCH_SECONDS} seconds") from e
+        raise ValueError(f"the {which} pattern took over {SEARCH_SECONDS} seconds") from e
     except subprocess.CalledProcessError as e:
-        raise ValueError("the product's pattern could not be read") from e
+        raise ValueError(f"the {which} pattern could not be read") from e
+    return done.stdout
+
+
+def _search(regex: str, text: str, scheme: str) -> str | None:
+    """Find the newest version in a child process so the whole search has one deadline."""
+    output = _run_search((regex, text, scheme), files=False)
     # One JSON string, at most two six-character escapes per character, or null.
-    if len(done.stdout) > 12 * versions.LONGEST + 2:
+    if len(output) > 12 * versions.LONGEST + 2:
         raise ValueError("unexpected pattern result")
-    best = json.loads(done.stdout)
+    best = json.loads(output)
     if best is not None and (not isinstance(best, str) or len(best) > versions.LONGEST):
         raise ValueError("unexpected pattern result")
     return best
+
+
+def file_match(
+    regex: str, base: str, hrefs: list[str], names: list[str], longest: int
+) -> int | None:
+    """Index in links followed by file names, with one time limit for the whole page."""
+    if not hrefs and not names:
+        return None
+    output = _run_search((regex, (base, hrefs, names, longest)), files=True)
+    return json.loads(output)
 
 
 def pattern(raw: str, regex: str, scheme: str) -> str:
