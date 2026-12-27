@@ -5,6 +5,8 @@
 <section class="panel">
   {% if nav == "updates" %}
   {{ fkp.error(why, "Check the latest reading before trying again.", "Reload Updates", "/") }}
+  {% elif nav == "files" %}
+  {{ fkp.error(why, "Check the saved files before trying again.", "Reload Files", "/files") }}
   {% else %}
   {{ fkp.error(why, "Go back to fix the form; what you typed is still there. Or start again from what is saved.", "Open the products", "/products") }}
   {% endif %}

@@ -329,6 +329,7 @@ def test_a_model_retry_keeps_the_result_of_a_failed_file_read(
     state["latest"]["Router"] = "1.0"
     p = db.one("SELECT * FROM products WHERE id = ?", pid)
     file_id = files.save(db, data, p, "1.0", "fw.zip", "upload", [b"first"])
+    instance = db.one("SELECT instance FROM files WHERE id = ?", file_id)["instance"]
     monkeypatch.setattr(notes.sources, "fetch", lambda _url: "Version 1.0 fixes the fan")
     opened, asked = [], []
 
@@ -351,7 +352,7 @@ def test_a_model_retry_keeps_the_result_of_a_failed_file_read(
     assert ("First document" in asked[1]) == partial
     assert not notes.for_page(db)
 
-    assert files.delete(db, data, file_id)
+    assert files.delete(db, data, file_id, instance) is not None
     files.save(db, data, p, "1.0", "fw.zip", "upload", [b"second"])
     monkeypatch.setattr(notes.llm_cache, "ask", lambda *_a, **_k: {"changes": []})
     sweep.run(db, s)
@@ -366,10 +367,11 @@ def test_each_upload_keeps_its_own_document_result(env, monkeypatch):  # noqa: F
     p = db.one("SELECT * FROM products WHERE id = ?", pid)
     body = [b"Release information"]
     file_id = files.save(db, data, p, "1.0", "first.pdf", "upload", body)
+    instance = db.one("SELECT instance FROM files WHERE id = ?", file_id)["instance"]
 
     def read(_path, label):
         if label == "first.pdf":
-            assert files.delete(db, data, file_id)
+            assert files.delete(db, data, file_id, instance) is not None
             new = files.save(db, data, p, "1.0", "second.txt", "upload", body)
             assert new == file_id
             raise ValueError("reader stopped")

@@ -519,13 +519,12 @@ def test_a_failed_fetch_keeps_nothing_shows_why_and_is_tried_again(env, vendor):
 def test_upload_download_and_a_name_that_cannot_leave_its_folder(env, monkeypatch):
     s, db, _ = env
     monkeypatch.setattr(sweep, "run", lambda *a, **k: None)
-    client = TestClient(create_app(s, db), base_url=BASE)
+    client = TestClient(create_app(s, db), base_url=BASE, follow_redirects=False)
     pid = store.add(db, product(name="Board", reader="none"))
     sent = client.post(
         f"/products/{pid}/files",
         data={"version": "2.8a", **db.one("SELECT rev, instance FROM products")},
         files={"file": ("../../etc/BIOS 2.8a.zip", b"bios", "application/zip")},
-        follow_redirects=False,
     )
     assert sent.status_code == 303
     [f] = db.all("SELECT * FROM files")
@@ -544,7 +543,8 @@ def test_upload_download_and_a_name_that_cannot_leave_its_folder(env, monkeypatc
     store.remove(db, pid, 1, store.confirmation(db, pid)["proof"])
     assert "Removed products" in client.get("/files").text  # every version is kept
     kept = sweep.files.path(s.common.db_path.parent, f)
-    assert client.post(f"/files/{f['id']}/delete", follow_redirects=False).status_code == 303
+    form = {"instance": f["instance"]}
+    assert client.post(f"/files/{f['id']}/delete", data=form).status_code == 303
     assert not kept.exists() and not kept.parent.exists() and not db.all("SELECT * FROM files")
     assert client.post(f"/files/{f['id']}/delete").status_code == 404
 

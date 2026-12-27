@@ -4,7 +4,7 @@ version is kept. Nothing here runs, unpacks or flashes a file.
 
 A product's ``file`` setting says where its file is: an address with ``{version}`` in it, or a
 regular expression picking the file's link off the vendor page (``{version}`` stands for the
-version just read). Files live under ``<data>/files/<id>/<name>``.
+version just read). Files live under ``<data>/files/<instance>/<name>``.
 """
 
 from __future__ import annotations
@@ -74,7 +74,7 @@ def root(data: Path) -> Path:
 
 
 def path(data: Path, row) -> Path:
-    return root(data) / str(row["id"]) / row["name"]
+    return root(data) / row["instance"] / row["name"]
 
 
 def safe_name(raw: str) -> str:
@@ -146,32 +146,45 @@ def save(  # pylint: disable=too-many-arguments,too-many-positional-arguments
                 )
                 if current.fetchone() is None:
                     raise Stale()
-            file_id = c.execute(
+            # A rollback or deletion can free an id while its directory still holds data.
+            saved = c.execute(
                 "INSERT INTO files (product_id, product, version, name, size, sha256, origin,"
-                " saved, instance) VALUES (?, ?, ?, ?, ?, ?, ?, ?, hex(randomblob(16)))",
+                " saved, instance) VALUES (?, ?, ?, ?, ?, ?, ?, ?, hex(randomblob(16)))"
+                " RETURNING id, instance",
                 (p["id"], p["name"], version, name, size, digest.hexdigest(), origin, runs.now()),
-            ).lastrowid
+            ).fetchone()
             # the file that could not be fetched is here now, and no check asks for it again
             c.execute(
                 "UPDATE products SET file_error = NULL WHERE id = ? AND latest = ?",
                 (p["id"], version),
             )
-            (folder / str(file_id)).mkdir()
-            os.replace(tmp, folder / str(file_id) / name)  # recorded only once it is in place
-        return file_id
+            destination = folder / saved["instance"]
+            destination.mkdir()
+            try:
+                os.replace(tmp, destination / name)
+            except OSError:
+                destination.rmdir()  # only the empty directory we just made
+                raise
+        return saved["id"]
     finally:
         Path(tmp).unlink(missing_ok=True)
 
 
-def delete(db: DB, data: Path, file_id: int) -> bool:
-    """Forget a kept file and remove it from disk; False if there is no such file."""
-    row = db.one("SELECT * FROM files WHERE id = ?", file_id)
-    if row is None:
-        return False
-    db.run("DELETE FROM files WHERE id = ?", file_id)
-    path(data, row).unlink(missing_ok=True)
-    path(data, row).parent.rmdir()
-    return True
+def delete(db: DB, data: Path, file_id: int, instance: str):
+    """Remove only the file shown on the form. Its number may already belong to another save."""
+    with db.tx() as c:
+        row = c.execute(
+            "DELETE FROM files WHERE id = ? AND instance = ? RETURNING product_id, instance, name",
+            (file_id, instance or None),
+        ).fetchone()
+        if row is None:
+            if c.execute("SELECT 1 FROM files WHERE id = ?", (file_id,)).fetchone():
+                raise Stale()
+            return None
+    kept = path(data, row)
+    kept.unlink(missing_ok=True)
+    kept.parent.rmdir()
+    return row
 
 
 def fetch(db: DB, data: Path, p, version: str) -> int:
