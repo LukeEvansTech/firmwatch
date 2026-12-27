@@ -72,8 +72,15 @@ def _run(db: DB, s: Settings, trigger: str, notify_on: bool) -> int:
     try:
         rows = db.all("SELECT * FROM products ORDER BY name")  # read under the lock
         vendors = [_latest(db, s, run_id, p) for p in rows if p["reader"] != "none"]
-        _installed(db, s, run_id, [p for p in rows if p["query"]])
-        result = deliver(db, s, _due(db)) if notify_on else "off"
+        incomplete = _installed(db, s, run_id, [p for p in rows if p["query"]])
+        result = "off"
+        if notify_on:
+            due, waiting = _due(db, incomplete)
+            result = deliver(db, s, due)
+            if waiting:
+                noun = "release" if waiting == 1 else "releases"
+                held = f"{waiting} {noun} waiting for installed versions"
+                result = f"{result}, {held}" if due else held
         # After the alerts: a download and the model can be slow, and a release should not wait
         # on its file or its notes.
         _files(db, s, run_id)
@@ -136,12 +143,12 @@ def refresh_installed(db: DB, s: Settings) -> None:
     _read_installed(db, s, db.all("SELECT * FROM products WHERE query != '' ORDER BY name"))
 
 
-def _installed(db: DB, s: Settings, run_id: int, rows) -> None:
+def _installed(db: DB, s: Settings, run_id: int, rows) -> set[str]:
     """The check's own read of the installed versions, recorded on its run."""
     if not rows:
-        return
+        return set()
     started = time.monotonic()
-    count, failed = _read_installed(db, s, rows)
+    count, failed, incomplete = _read_installed(db, s, rows)
     error = f"not read for {', '.join(failed)}" if failed else None
     if failed and len(failed) == len(rows):
         runs.source(db, run_id, INSTALLED, error=error, seconds=time.monotonic() - started)
@@ -155,26 +162,28 @@ def _installed(db: DB, s: Settings, run_id: int, rows) -> None:
             seconds=time.monotonic() - started,
             partial=bool(failed),
         )
+    return incomplete
 
 
-def _read_installed(db: DB, s: Settings, rows) -> tuple[int, list[str]]:
+def _read_installed(db: DB, s: Settings, rows) -> tuple[int, list[str], set[str]]:
     """One query per product; a failed query keeps the devices last read. Returns how many
-    devices were read and the products whose query failed."""
+    devices were read, failed products and which returned incomplete fleets."""
+    incomplete: set[str] = set()
     count, failed = 0, []
     for p in rows:
         # The query and its write are one step, so of two readers the later answer is kept. A lock
         # per product, and a wait longer than a query may take: one that hangs holds the other
         # reader up once, not for every product.
         with runs.only(db, f"installed-{p['id']}", wait=installed.DEADLINE + 30) as mine:
-            read = _read_product(db, s, p, mine)
+            read = _read_product(db, s, p, mine, incomplete)
         if read is None:
             failed.append(p["name"])
         else:
             count += read
-    return count, failed
+    return count, failed, incomplete
 
 
-def _read_product(db: DB, s: Settings, p, mine: bool) -> int | None:
+def _read_product(db: DB, s: Settings, p, mine: bool, incomplete: set[str]) -> int | None:
     """Read and record what one product's devices run; None when the query failed, or when
     another reader still has the product (not ``mine``). ``instance`` is in each write because a
     removed product's id can be given to a new one."""
@@ -184,6 +193,8 @@ def _read_product(db: DB, s: Settings, p, mine: bool) -> int | None:
             raise ValueError("another read had not finished")
         found = installed.read(s.prometheus_url, p["query"], p["device_label"], p["version_label"])
     except Exception as e:  # pylint: disable=broad-exception-caught
+        if isinstance(e, installed.IncompleteFleet):
+            incomplete.add(p["instance"])
         db.run(
             "UPDATE products SET devices_error = ? WHERE id = ? AND instance = ? AND rev = ?",
             reason(e),
@@ -246,17 +257,23 @@ def _files(db: DB, s: Settings, run_id: int) -> None:
         )
 
 
-def _due(db: DB) -> list[status.Product]:
+def _due(db: DB, incomplete: set[str]) -> tuple[list[status.Product], int]:
     """Products whose latest version moved since it was last handled and a device may need it.
     A first good read, or a move every device is already on or skips, is handled without an alert.
     """
     due = []
+    waiting = 0
     for prod in status.products(db):
         p = prod.row
         if p["reader"] == "none" or p["error"] or not p["latest"] or p["alerted"] == p["latest"]:
             continue
         if versions.newer(p["scheme"], p["latest"], p["alerted"]) is False:
             continue  # the vendor went back to an older release: nothing new
+        # An outage still warrants an alert with unknown versions. A partial answer
+        # must not consume a release before we can tell which devices need it.
+        if p["alerted"] is not None and p["instance"] in incomplete:
+            waiting += 1
+            continue
         nobody = prod.devices and all(d.state in ("current", "skipped") for d in prod.devices)
         if p["alerted"] is None or nobody:
             db.run(
@@ -273,7 +290,7 @@ def _due(db: DB) -> list[status.Product]:
             p["latest"],
         )
         due.append(prod)
-    return due
+    return due, waiting
 
 
 def _file_fact(p: dict, kept: bool) -> str:

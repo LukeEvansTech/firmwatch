@@ -89,6 +89,7 @@ def test_a_stored_version_past_the_limit_is_unknown(env, field, version):  # noq
     client = TestClient(create_app(s, db), base_url=BASE)
     for path in ("/", "/devices", "/products", "/api/v1/products", "/metrics"):
         assert client.get(path).status_code == 200, path
-    due = sweep._due(db)  # pylint: disable=protected-access
+    due, waiting = sweep._due(db, set())  # pylint: disable=protected-access
+    assert waiting == 0
     assert sweep.deliver(db, s, due) == "sent"
     assert "New firmware: Gateway OS" in state["pushed"]

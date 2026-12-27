@@ -33,15 +33,33 @@ def _series(prometheus_url: str, query: str) -> list[dict[str, str]]:
     return [series.get("metric", {}) for series in body["data"]["result"]]
 
 
+class IncompleteFleet(ValueError):
+    """A query returned devices but did not give one usable version for each."""
+
+
 def read(prometheus_url: str, query: str, device_label: str, version_label: str) -> dict[str, str]:
-    """``{device: version}`` for the series the query returns. Raises on a failed read; an
-    answer with no series is a failed read too (the query or the exporter is wrong), and so is one
-    with a label that cannot be a version."""
+    """A successful read replaces every device for the product. Require both labels on
+    every series and one unambiguous version per device."""
     found: dict[str, str] = {}
     for labels in _series(prometheus_url, query):
+        if not isinstance(labels, dict):
+            raise IncompleteFleet("a series has no labels")
         device, version = labels.get(device_label, ""), labels.get(version_label, "")
-        if device and version and version.lower() not in PLACEHOLDERS:
-            found[device] = versions.checked(version)
+        if not isinstance(device, str) or not device.strip():
+            raise IncompleteFleet("a series has no device label")
+        if (
+            not isinstance(version, str)
+            or not version.strip()
+            or version.strip().lower() in PLACEHOLDERS
+        ):
+            raise IncompleteFleet("a series has no label set to a version")
+        try:
+            version = versions.checked(version)
+        except ValueError as exc:
+            raise IncompleteFleet(str(exc)) from exc
+        if device in found and found[device].strip() != version.strip():
+            raise IncompleteFleet("the query returned conflicting versions for one device")
+        found[device] = version
     if not found:
         raise ValueError("the query found no device with both labels set to a version")
     return found
