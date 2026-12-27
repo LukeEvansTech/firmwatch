@@ -161,6 +161,12 @@ CREATE TABLE IF NOT EXISTS files (
     saved TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS files_product ON files (product_id, version);
+-- The texts, if any, read before a file's document reader stopped early.
+CREATE TABLE IF NOT EXISTS document_failures (
+    file_id INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+    sha256 TEXT NOT NULL,
+    texts TEXT NOT NULL
+);
 -- A release a person chose not to install on one device, and why. It covers that version only:
 -- a newer release makes the device behind again.
 CREATE TABLE IF NOT EXISTS skips (

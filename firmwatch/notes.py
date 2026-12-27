@@ -23,7 +23,7 @@ from fieldkit import llm_cache, runs
 from fieldkit.db import DB
 from fieldkit.llm import LLM
 
-from . import files, sources
+from . import files, sources, versions
 from .documents import TEXT_LIMIT, TOTAL_LIMIT
 
 log = logging.getLogger(__name__)
@@ -97,19 +97,43 @@ def _read_apart(path: Path, label: str) -> bytes:
     return out
 
 
-def archive_texts(path: Path, label: str) -> list[tuple[str, str]]:
-    """The documents in a kept file, read in a process with bounded memory and time. A reader that
-    fails gives none, like a file that holds none: the version's notes are written either way, and
-    the file is not opened at every check. One that cannot be started raises, so that is tried
-    again."""
+def archive_texts(path: Path, label: str) -> tuple[list[tuple[str, str]], bool]:
+    """Documents read and whether the reader failed. If it could not start, raise so the next
+    check tries again."""
     try:
         read = json.loads(_read_apart(path, label))
         if read["error"]:
             log.warning("notes: %s unreadable: %s", label, read["error"])
-        return [(str(name), storable(str(text))[:TEXT_LIMIT]) for name, text in read["texts"]]
+        texts = [(str(name), storable(str(text))[:TEXT_LIMIT]) for name, text in read["texts"]]
+        return texts, bool(read["error"])
     except (KeyError, RecursionError, TypeError, ValueError) as e:
         log.warning("notes: %s gave no documents: %s", label, e)
-        return []
+        return [], True
+
+
+def _file_texts(db: DB, data: Path, f) -> list[tuple[str, str]]:
+    """A model retry can use a stopped reader's result without opening the file again."""
+    if f["partial"] is not None:
+        cached = []
+        for name, text in json.loads(f["partial"]):
+            cached.append((name, text))
+        return cached
+
+    docs, failed = archive_texts(files.path(data, f), f["name"])
+    if failed:
+        # Keep even an empty result for a model retry. Each upload has its own
+        # instance, including another copy of the same bytes.
+        db.run(
+            "INSERT OR REPLACE INTO document_failures (file_id, sha256, texts)"
+            " SELECT id, sha256, ? FROM files"
+            " WHERE id = ? AND sha256 = ? AND name = ? AND instance = ?",
+            json.dumps(docs),
+            f["id"],
+            f["sha256"],
+            f["name"],
+            f["instance"],
+        )
+    return docs
 
 
 def vendor_text(url: str, version: str) -> str:
@@ -146,9 +170,13 @@ def gather(db: DB, data: Path, p, version: str) -> list[tuple[str, str]]:
         except Exception as e:  # pylint: disable=broad-exception-caught
             log.warning("notes: %s release notes page: %s", p["name"], type(e).__name__)
     for f in db.all(
-        "SELECT * FROM files WHERE product_id = ? AND version = ? ORDER BY saved", p["id"], version
+        "SELECT f.*, d.texts AS partial FROM files f LEFT JOIN document_failures d"
+        " ON d.file_id = f.id AND d.sha256 = f.sha256"
+        " WHERE f.product_id = ? AND f.version = ? ORDER BY f.saved",
+        p["id"],
+        version,
     ):
-        texts += archive_texts(files.path(data, f), f["name"])
+        texts += _file_texts(db, data, f)
     kept, total = [], 0
     for label, text in texts:
         if total >= TOTAL_LIMIT:
@@ -174,7 +202,7 @@ def verified(answer: dict, texts: list[tuple[str, str]]) -> list[dict]:
 
 def write(db: DB, model: LLM, data: Path, p, version: str) -> bool:
     """Notes for one version; False when the model gave no answer (asked again next check)."""
-    texts = gather(db, data, p, version)
+    texts = gather(db, data, p, version) if len(version) <= versions.LONGEST else []
     changes: list[dict] = []
     if texts:
         body = "\n\n".join(f"=== {label} ===\n{text}" for label, text in texts)
@@ -220,15 +248,19 @@ def run(db: DB, model: LLM, data: Path, run_id: int) -> None:
         return
     started, made, failed = time.monotonic(), 0, []
     for p in rows:
+        version = p["kept"]
+        # write records why an overlong version was skipped without gathering any text.
+        too_long = len(version) > versions.LONGEST
+        label = f"(version longer than {versions.LONGEST} characters)" if too_long else version
         try:
-            done = write(db, model, data, p, p["kept"])
+            done = write(db, model, data, p, version)
         except Exception:  # pylint: disable=broad-exception-caught
-            log.exception("notes: %s %s failed", p["name"], p["kept"])
+            log.exception("notes: %s %s failed", p["name"], label)
             done = False
-        if done:
+        if done and not too_long:
             made += 1
         else:
-            failed.append(f"{p['name']} {p['kept']}")
+            failed.append(f"{p['name']} {label}")
     error = f"no notes for {', '.join(failed)}" if failed else None
     seconds = time.monotonic() - started
     if failed and not made:
@@ -241,8 +273,17 @@ def for_page(db: DB) -> dict[tuple[int, str], dict]:
     found = {}
     for r in db.all("SELECT * FROM notes"):
         changes, texts = json.loads(r["changes"]), json.loads(r["texts"])
+        # Use the same printable text on the Files page and in the phone response.
+        for item in changes:
+            item["change"] = storable(item["change"])
+            item["quote"] = storable(item["quote"])
+        for item in texts:
+            item["label"] = storable(item["label"])
+            item["text"] = storable(item["text"])
         why = ""
-        if not changes:
+        if not changes and not texts and len(r["version"]) > versions.LONGEST:
+            why = "This saved version is too long to read release notes for."
+        elif not changes:
             why = (
                 "The vendor's texts say nothing about what this version changes."
                 if texts

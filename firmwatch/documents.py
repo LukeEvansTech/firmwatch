@@ -20,8 +20,6 @@ from itertools import islice
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 
-from . import sources
-
 DOCS = (".txt", ".md", ".htm", ".html", ".pdf", ".rtf")
 MEMBER_LIMIT = 8 * 1024**2  # a release-notes PDF is well under this; a bigger member is not one
 MEMBER_KINDS = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)  # zipfile reads these in bounded steps
@@ -100,7 +98,11 @@ def _doc_text(name: str, raw: bytes) -> str:
         pages = PdfReader(io.BytesIO(raw)).pages[:PDF_PAGES]
         return "\n".join(p.extract_text() or "" for p in pages)
     text = raw.decode("utf-8", "replace")
-    return sources.page_text(text) if low.endswith((".htm", ".html")) else text
+    if low.endswith((".htm", ".html")):
+        from . import sources
+
+        return sources.page_text(text)
+    return text
 
 
 def _is_doc(name: str) -> bool:

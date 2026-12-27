@@ -93,19 +93,19 @@ def link(p, version: str) -> str:
     rule = p["file"]
     if is_address(rule):
         return rule.replace("{version}", version)
-    wanted = re.compile(rule.replace("{version}", re.escape(version)), re.I)
     page = _Links()
     page.feed(sources.fetch(p["url"]))
     page.close()
-    for href in page.hrefs:
-        url = urljoin(p["url"], href)
-        if len(url) <= LONGEST and wanted.search(url):
-            return url
-    if p["reader"] == "supermicro":
-        for name, item_id in page.items:
-            if len(name) <= LONGEST and wanted.search(name):
-                return urljoin(p["url"], f"/support/resources/getfile.php?SoftwareItemID={item_id}")
-    raise ValueError("no link on the vendor page matches the file pattern")
+    items = page.items if p["reader"] == "supermicro" else []
+    regex = rule.replace("{version}", re.escape(version))
+    names = [name for name, _ in items]
+    index = sources.file_match(regex, p["url"], page.hrefs, names, LONGEST)
+    if index is None:
+        raise ValueError("no link on the vendor page matches the file pattern")
+    if index < len(page.hrefs):
+        return urljoin(p["url"], page.hrefs[index])
+    _, item_id = items[index - len(page.hrefs)]
+    return urljoin(p["url"], f"/support/resources/getfile.php?SoftwareItemID={item_id}")
 
 
 def save(  # pylint: disable=too-many-arguments,too-many-positional-arguments

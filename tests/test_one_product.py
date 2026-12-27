@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from firmwatch import config
 from firmwatch import db as store
-from firmwatch import files, notes, sources, status, sweep
+from firmwatch import files, notes, sources, status, sweep, versions
 from firmwatch.web import create_app
 from test_app import BASE, env, product, vendor  # noqa: F401  # pylint: disable=unused-import
 
@@ -200,6 +200,43 @@ def noted(env, monkeypatch, *names):  # noqa: F811
     return s, db
 
 
+def test_a_long_saved_version_is_kept_without_reading_notes(env, monkeypatch):  # noqa: F811
+    s, db = noted(env, monkeypatch, "Router")
+    old = "1" * (versions.LONGEST + 1)
+    db.run("UPDATE files SET version = ?", old)
+    db.run("UPDATE products SET notes_url = ?", FILE)
+    reads = []
+    monkeypatch.setattr(sources, "fetch", lambda url: reads.append(url) or "")
+    monkeypatch.setattr(notes, "_read_apart", lambda *a: pytest.fail("unexpected file read"))
+    for _ in range(2):
+        sweep.run(db, s)
+    row = db.one("SELECT product_id, version FROM files")
+    assert row["version"] == old and not reads
+    assert "too long" in notes.for_page(db)[row["product_id"], old]["why_none"]
+
+
+def test_notes_skip_a_kept_version_over_the_limit(env, monkeypatch, caplog):  # noqa: F811
+    s, db = noted(env, monkeypatch, "Appliance", "Router")
+    limit = "v" * versions.LONGEST
+    db.run("UPDATE files SET version = ? WHERE product = 'Appliance'", limit + "1")
+    db.run("UPDATE files SET version = ? WHERE product = 'Router'", limit)
+    gathered = []
+
+    def gather(_db, _data, _product, version):
+        gathered.append(version)
+        return []
+
+    monkeypatch.setattr(notes, "gather", gather)
+    run_id = sweep.run(db, s)
+    assert gathered == [limit]
+    source = db.one("SELECT * FROM run_sources WHERE run_id = ? AND name = ?", run_id, notes.SOURCE)
+    assert source["count"] == 1
+    assert (
+        source["error"] == f"no notes for Appliance (version longer than {len(limit)} characters)"
+    )
+    assert limit + "1" not in caplog.text
+
+
 def test_notes_that_fail_for_one_version_are_written_for_the_others(
     env, monkeypatch, caplog  # noqa: F811
 ):
@@ -223,6 +260,26 @@ def test_notes_that_fail_for_one_version_are_written_for_the_others(
     assert "notes: Appliance 1.0 failed" in caplog.text and "a mistake in this app" in caplog.text
 
 
+def test_saved_notes_use_printable_text_on_the_page_and_phone(env, monkeypatch):  # noqa: F811
+    s, db = noted(env, monkeypatch, "Router")
+    pid = db.one("SELECT id FROM products")["id"]
+    db.run(
+        "INSERT INTO notes (product_id, version, changes, texts, made) VALUES (?, ?, ?, ?, ?)",
+        pid,
+        "1.0",
+        json.dumps([{"change": f"Fan {HALF}", "quote": f"Quiet {HALF}"}]),
+        json.dumps([{"label": f"Notes {HALF}", "text": f"Quiet {HALF}"}]),
+        notes.runs.now(),
+    )
+    client = TestClient(create_app(s, db), base_url=BASE)
+    page = client.get("/files")
+    assert page.status_code == 200 and f"Fan {ESCAPED}" in page.text
+    assert f"Quiet {ESCAPED}" in page.text and f"Notes {ESCAPED}" in page.text
+    [version] = client.get(f"/api/v1/products/{pid}/files").json()["versions"]
+    assert version["changes"] == [{"change": f"Fan {ESCAPED}", "quote": f"Quiet {ESCAPED}"}]
+    assert notes.for_page(db)[pid, "1.0"]["texts"][0]["text"] == f"Quiet {ESCAPED}"
+
+
 def test_half_a_character_in_a_document_or_an_answer_is_escaped(env, monkeypatch):  # noqa: F811
     s, db = noted(env, monkeypatch, "Router")
     read = {"texts": [["notes.txt", f"1.0 fixes the {HALF} fan"]], "error": None}
@@ -241,3 +298,29 @@ def test_half_a_character_in_a_document_or_an_answer_is_escaped(env, monkeypatch
     assert got["texts"][0]["text"] == f"1.0 fixes the {ESCAPED} fan"
     page = TestClient(create_app(s, db), base_url=BASE).get("/files")
     assert page.status_code == 200 and f"Quieter {ESCAPED} fan." in page.text
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_a_stopped_reader_is_not_repeated_on_a_model_retry(env, monkeypatch, partial):  # noqa: F811
+    s, db = noted(env, monkeypatch, "Router")
+    monkeypatch.setattr(sources, "fetch", lambda _url: "1.0 fixes the fan")
+    opened, asked = [], []
+
+    def read(_path, label):
+        opened.append(label)
+        if not partial:
+            raise ValueError("reader stopped")
+        return json.dumps({"texts": [[label, "Earlier document"]], "error": "End"}).encode()
+
+    def ask(_db, _model, prompt, **_kwargs):
+        asked.append(prompt)
+        return {"changes": []} if len(asked) == 3 else None
+
+    monkeypatch.setattr(notes, "_read_apart", read)
+    monkeypatch.setattr(notes.llm_cache, "ask", ask)
+    for _ in range(3):
+        sweep.run(db, s)
+    assert opened == ["notes.txt"]
+    assert len(asked) == 3 and len(set(asked)) == 1
+    assert ("Earlier document" in asked[-1]) == partial
+    assert db.one("SELECT 1 FROM notes")

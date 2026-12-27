@@ -14,8 +14,7 @@ class Settings:
     common: Common
     # One check a day; vendors publish firmware rarely.
     schedule: str
-    # Hostnames the pages answer to: FIRMWATCH_ALLOWED_HOSTS and the public URL. Closed when
-    # neither is set: only this machine.
+    # Extra Host names for pages and the API. Local names are always accepted.
     hosts: frozenset[str]
     # Where installed versions are read (the fleet exporters' series). Never shown on a page.
     prometheus_url: str = field(repr=False)
