@@ -71,12 +71,16 @@ class _Words(HTMLParser):
             self.found.append(data)
 
 
+def markup(raw: str) -> str:
+    """The same bounded page for words and links, including HTML inside feed sections."""
+    return raw[:LIMIT].replace("<![CDATA[", " ")
+
+
 def page_text(raw: str) -> str:
     """The words a person sees: scripts, styles and tags removed, entities decoded. Reads the
     first ``LIMIT`` characters, of a page and of a document in a kept file alike."""
     words = _Words()
-    # a feed keeps its HTML in CDATA sections, which the parser would leave out
-    words.feed(raw[:LIMIT].replace("<![CDATA[", " "))
+    words.feed(markup(raw))
     words.close()
     return re.sub(r"\s+", " ", "".join(words.found)).strip()
 

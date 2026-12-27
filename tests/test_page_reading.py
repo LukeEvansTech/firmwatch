@@ -21,8 +21,14 @@ def test_the_words_of_a_page_leave_out_scripts_styles_and_comments():
     assert sources.page_text(page) == "Board & BMC Version 1.2 new 3 < 4"
 
 
-def test_the_words_of_a_feed_include_its_cdata_sections():
-    feed = "<item><description><![CDATA[<p>Release 1.4</p>]]></description></item>"
+def test_the_words_and_links_of_a_feed_include_its_cdata_sections(monkeypatch):
+    feed = (
+        "<item><description><![CDATA[<p>Release 1.4</p>"
+        '<a href="fw_1.4.zip">File</a>]]></description></item>'
+    )
+    monkeypatch.setattr(sources, "fetch", lambda _url: feed)
+    product = {"file": "fw_{version}", "url": URL, "reader": "pattern"}
+    assert files.link(product, "1.4") == URL + "fw_1.4.zip"
     assert sources.pattern(feed, r"Release ([\d.]+)", "dotted") == "1.4"
 
 
