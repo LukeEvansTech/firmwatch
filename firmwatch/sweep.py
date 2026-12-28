@@ -16,7 +16,7 @@ import time
 import urllib.error
 from pathlib import Path
 
-from fieldkit import design, mail, net, notify, runs
+from fieldkit import design, mail, net, notify, people, runs
 from fieldkit.db import DB
 from fieldkit.llm import LLM
 from jinja2 import Environment, FileSystemLoader, select_autoescape
@@ -309,7 +309,7 @@ def deliver(db: DB, s: Settings, due: list[status.Product]) -> str:
     if not due:
         return "nothing new"
     c = s.common
-    mailed = _mail(db, s, due) if c.mail_on else "off"
+    mailed = _mail(db, s, due)
     results = [mailed]
     for prod in due:
         p = prod.row
@@ -353,7 +353,9 @@ def deliver(db: DB, s: Settings, due: list[status.Product]) -> str:
 
 
 def _mail(db: DB, s: Settings, due: list[status.Product]) -> str:
-    c = s.common
+    c = people.addressed(db, s.common)  # whoever opted in, as of now
+    if not c.mail_on:
+        return "off"
     count = f"{len(due)} new firmware release{'s' if len(due) != 1 else ''}"
     subject = f"Firmwatch: {count}"
     ids = {p.row["id"] for p in due}
