@@ -340,8 +340,14 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
     # Where the mail's "Open in Firmwatch" button goes; the phone app opens the link from 0.3.0.
     mail.open_page(app, tpl, db=db, since="0.3.0")
     pages.notifications_page(app, tpl, db=db, context=lambda request: chrome("alerts"))
-    # The owner of FIRMWATCH_MAIL_TO starts opted in to the email, anybody else opted out.
-    people.mount(app, tpl, db=db, common=s.common, context=lambda request: chrome("settings"))
+    people.mount(
+        app,
+        tpl,
+        db=db,
+        common=s.common,
+        default=True,  # everybody gets the mail until they turn it off
+        context=lambda request: chrome("settings"),
+    )
 
     # The command and the scheduler's job stay "check"; the button's path is the shared one.
     def start(trigger: str) -> bool | str:

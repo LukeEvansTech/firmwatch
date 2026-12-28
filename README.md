@@ -72,8 +72,9 @@ the same gateway as the pages.
 Each person turns the mail on or off with "Opt in to newsletter" on the Settings page, here or in the
 phone app. It goes to the address they sign in with. The gateway must send their account in
 `X-Signed-In-Account` and that address in `X-Signed-In-Email`, and drop any copy the caller sent.
-The owner of `FIRMWATCH_MAIL_TO` starts with it on, and anybody else with it off.
-With that setting empty, the email goes only to people who opted in.
+Everybody starts with it on, from the first time they open the app. An address in `FIRMWATCH_MAIL_TO` gets
+the email even before its owner opens it.
+With that setting empty, the email goes to whoever has it on. Without an SMTP host nobody gets it.
 
 The `Host` check looks at the requested name. It cannot tell where the caller is.
 Keep the image's published port behind a gateway that signs people in. Set
