@@ -16,7 +16,7 @@ from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from fieldkit import api, design, find, guard, mail, metrics, pages, runs, scheduler
+from fieldkit import api, design, find, guard, mail, metrics, pages, people, runs, scheduler
 from fieldkit.db import DB
 from pydantic import BaseModel
 
@@ -34,6 +34,7 @@ TABS = [
     ("files", "Files", "/files"),
     ("runs", "Runs", "/runs"),
     ("alerts", "Notifications", "/notifications"),
+    ("settings", "Settings", "/settings"),
 ]
 
 
@@ -339,6 +340,8 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
     # Where the mail's "Open in Firmwatch" button goes; the phone app opens the link from 0.3.0.
     mail.open_page(app, tpl, db=db, since="0.3.0")
     pages.notifications_page(app, tpl, db=db, context=lambda request: chrome("alerts"))
+    # The owner of FIRMWATCH_MAIL_TO starts opted in to the email, anybody else opted out.
+    people.mount(app, tpl, db=db, common=s.common, context=lambda request: chrome("settings"))
 
     # The command and the scheduler's job stay "check"; the button's path is the shared one.
     def start(trigger: str) -> bool | str:

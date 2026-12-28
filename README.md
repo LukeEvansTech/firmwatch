@@ -69,6 +69,12 @@ the same gateway as the pages.
 | `FIRMWATCH_LLM_URL`, `FIRMWATCH_LLM_KEY`, `FIRMWATCH_LLM_MODEL`   | none, none, `claude` | The model for release notes (OpenAI-compatible); off when unset |
 | `APPRISE_URLS`                                                    | none                 | Alert channels (Pushover); off when unset                       |
 
+Each person turns the mail on or off with "Opt in to newsletter" on the Settings page, here or in the
+phone app. It goes to the address they sign in with. The gateway must send their account in
+`X-Signed-In-Account` and that address in `X-Signed-In-Email`, and drop any copy the caller sent.
+The owner of `FIRMWATCH_MAIL_TO` starts with it on, and anybody else with it off.
+With that setting empty, the email goes only to people who opted in.
+
 The `Host` check looks at the requested name. It cannot tell where the caller is.
 Keep the image's published port behind a gateway that signs people in. Set
 `FIRMWATCH_PUBLIC_URL` for the public name and list any other service names the
