@@ -55,7 +55,9 @@ holds what the code does not say.
   comes only from a public address (`net.open_public`), within `files.FETCH_SECONDS` from connecting
   to the last byte; past it the next check tries again. An upload has no such limit.
 - **Mark alerted only after the send succeeded.** `products.alerted` moves after
-  `notify.send` returned `sent` (or, with no alert channel, after the mail went).
+  `notify.send` returned `sent` (or, with no alert channel, after the mail went). When a phone
+  took an alert the channel refused, `products.phoned` keeps that version: the next check retries
+  the channel without the phone.
 - **A failed read is not an empty one.** A failed check keeps the last good latest version and
   shows "Check failed", never "Up to date"; a failed Prometheus query keeps the devices last
   read. A run that read no version is not a success.
