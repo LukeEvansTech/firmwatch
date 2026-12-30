@@ -19,15 +19,16 @@ from fieldkit.db import DB, add_column, fingerprint, matches_fingerprint
 
 from . import sources, versions
 
+# Labels are 25 characters at most: a phone 320px wide cuts a longer chosen option short.
 READERS = {
     "mikrotik": "RouterOS feed",
-    "supermicro": "Supermicro download centre",
+    "supermicro": "Supermicro downloads",
     "apc": "Schneider document page",
     "truenas": "TrueNAS train manifest",
-    "truenas-next": "TrueNAS next major version (train list)",
-    "nvidia": "NVIDIA firmware downloader",
-    "pattern": "Page searched with a pattern",
-    "prometheus": "Prometheus, the query's latest label",
+    "truenas-next": "TrueNAS next major train",
+    "nvidia": "NVIDIA downloader",
+    "pattern": "Page searched by pattern",
+    "prometheus": "Prometheus latest label",
     "none": "Not read (check by hand)",
 }
 COMPONENTS = ("", "bios", "bmc")
@@ -49,10 +50,10 @@ FIELDS = (
 
 SCHEME_LABELS = {
     "dotted": "Dotted numbers (7.25.2)",
-    "lettered": "Dotted with a letter (2.8a)",
-    "prefixed": "Letters then a number (E2010650)",
-    "hotfix": "Dotted with a hotfix (26.7.6_3)",
-    "release": "Dotted with a dev build, beta or RC (27.0.0-RC.1, 3.3.8.dev7)",
+    "lettered": "With a letter (2.8a)",
+    "prefixed": "Letter prefix (E2010650)",
+    "hotfix": "With a hotfix (26.7.6_3)",
+    "release": "Dev, beta, RC (3.3.8-rc1)",
 }
 # The product form, as the Products page and the phone draw it: name, kind, label, help, choices.
 FORM: tuple[tuple[str, str, str, str, dict[str, str]], ...] = (
