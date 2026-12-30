@@ -18,7 +18,9 @@
 {% for p in rows %}
 {# the anchor a saved product returns to #}
 <li id="p{{ p['id'] }}" data-q="{{ p['name'] }} {{ readers[p['reader']] }}">
-{% call fkp.fold(p["name"], open=(opened == p["id"] | string), badge=readers[p["reader"]]) %}
+{# How it is read is a phrase, not a word: .row puts the badge under the name on a phone. #}
+{% set name %}<span class="row"><span>{{ p["name"] }}</span>{{ fkp.badge(readers[p["reader"]]) }}</span>{% endset %}
+{% call fkp.fold(name, open=(opened == p["id"] | string)) %}
   <form class="pad" method="post" action="/products/{{ p['id'] }}">
     <input type="hidden" name="rev" value="{{ p['rev'] }}" />
     {{ fields(p, form, "p" ~ p["id"]) }}

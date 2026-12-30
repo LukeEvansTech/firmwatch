@@ -11,8 +11,8 @@
       <tr data-q="{{ f['product'] }} {{ label }} {{ f['version'] }} {{ f['name'] }} {{ 'Uploaded' if f['origin'] == 'upload' else 'Vendor' }} {{ n.changes | map(attribute='change') | join(' ') if n }}">
         {% if named %}<td>{{ f["product"] }}</td>{% endif %}
         <td class="num" data-label="Version">{{ f["version"] }}</td>
-        <td data-label="File"><a href="/files/{{ f['id'] }}/{{ f['name'] | urlencode }}" download>{{ f["name"] }}</a></td>
-        <td data-label="Release notes">
+        <td class="wide" data-label="File"><a href="/files/{{ f['id'] }}/{{ f['name'] | urlencode }}" download>{{ f["name"] }}</a></td>
+        <td class="wide" data-label="Release notes">
           {% if not n %}<span class="muted">Not read yet</span>
           {% else %}
           {% call fkp.fold(fk.count(n.changes | length, "change") if n.changes else "None found") %}
@@ -39,11 +39,13 @@
         <td class="num" data-label="Size">{{ "%.1f MB" | format(f["size"] / 1048576) }}</td>
         <td data-label="Kept">{{ fkp.when(f["saved"], relative=true) }}</td>
         <td data-label="From">{{ "Uploaded" if f["origin"] == "upload" else "Vendor" }}</td>
-        <td data-label="Delete">
+        <td class="wide" data-label="Delete">
           {% call fkp.fold("Delete…") %}
             <form method="post" action="/files/{{ f['id'] }}/delete">
               <input type="hidden" name="instance" value="{{ f['instance'] }}" />
-              {{ fkp.button("Delete " ~ f["name"] ~ " for good") }}
+              {# .title lets a long file name break inside the button on a phone #}
+              {% set label %}<span class="title">Delete {{ f["name"] }} for good</span>{% endset %}
+              {{ fkp.button(label) }}
             </form>
           {% endcall %}
         </td>
