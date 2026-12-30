@@ -349,9 +349,13 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
         context=lambda request: chrome("settings"),
     )
 
+    def job(trigger: str) -> bool:
+        """The check takes the lock itself; 0 back means another check holds it."""
+        return bool(sweep.run(db, s, trigger))
+
     # The command and the scheduler's job stay "check"; the button's path is the shared one.
     def start(trigger: str) -> bool | str:
-        return runs.begin(db, lambda t: bool(sweep.run(db, s, t)), trigger)
+        return runs.begin(db, job, trigger)
 
     pages.run_now(app, start=start)
 
@@ -427,7 +431,14 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
     )
 
     if start_scheduler:
-        scheduler.start(s.schedule, s.common.timezone, lambda: sweep.run(db, s), "check")
+        # Waits for a check someone started by hand, instead of losing the scheduled one. Giving
+        # up is a failed check like any other: one alert, then none until a check works.
+        scheduler.start(
+            s.schedule,
+            s.common.timezone,
+            lambda: runs.scheduled(db, s.common, s.schedule, job, "check"),
+            "check",
+        )
         scheduler.start(
             sweep.INSTALLED_SCHEDULE,
             s.common.timezone,
