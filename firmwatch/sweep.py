@@ -305,7 +305,8 @@ def _file_fact(p: dict, kept: bool) -> str:
 def deliver(db: DB, s: Settings, due: list[status.Product]) -> str:
     """Mail the check's new releases, then one alert per product; 'nothing new', 'off', a
     summary of what went, or 'failed: ...' when any send failed. A release is handled once
-    the mail or its alert went."""
+    the mail or its alert went. While the alert channel refuses it, it stays due for the channel
+    and the mail, not for a phone that has it."""
     if not due:
         return "nothing new"
     c = s.common
@@ -326,7 +327,9 @@ def deliver(db: DB, s: Settings, due: list[status.Product]) -> str:
         facts.append(_file_fact(p, bool(kept)))
         title, body, button = notify.compose("New firmware", p["name"], facts, "release")
         # one call for the alert channel, the phone and the history; a tap opens the product,
-        # and a later release of the same product replaces this alert on the phone
+        # and a later release of the same product replaces this alert on the phone. A phone that
+        # took this release while the channel refused it is left out: only the channel is retried.
+        phoned = p["phoned"] is not None and p["phoned"] == p["latest"]
         pushed = notify.send(
             c.apprise_urls,
             title,
@@ -334,16 +337,26 @@ def deliver(db: DB, s: Settings, due: list[status.Product]) -> str:
             p["url"],
             button,
             db=db,
-            common=c,
+            common=None if phoned else c,
             open=f"products/{p['id']}",
             collapse=f"product-{p['id']}",
         )
+        if phoned and pushed == "off":
+            pushed = "sent"  # the channel has been removed since, so the phone's is the answer
         results.append(pushed)
         if "sent" in (pushed, mailed):  # retrying would repeat what already arrived
             db.run(
                 "UPDATE products SET alerted = ? WHERE id = ? AND latest = ?",
                 p["latest"],
                 p["id"],
+                p["latest"],
+            )
+        elif getattr(pushed, "took", False):  # the channel's refusal, but a phone has it
+            db.run(
+                "UPDATE products SET phoned = ? WHERE id = ? AND instance = ? AND latest = ?",
+                p["latest"],
+                p["id"],
+                p["instance"],
                 p["latest"],
             )
     failed = [r for r in results if r.startswith("failed")]

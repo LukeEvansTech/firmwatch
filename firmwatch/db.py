@@ -218,6 +218,8 @@ def migrate(c: sqlite3.Connection) -> None:
     add_column(c, "products", "notes_url", "TEXT NOT NULL DEFAULT ''")
     # Added in 0.23.0: where a person goes to install an update; the product's name links there.
     add_column(c, "products", "update_url", "TEXT NOT NULL DEFAULT ''")
+    # The version whose alert a phone took while the alert channel refused it.
+    add_column(c, "products", "phoned", "TEXT")
 
 
 _NOT_IN_HOST = re.compile(r"""[\s"%<>\\^`{|}]""")
@@ -353,7 +355,7 @@ def change(db: DB, product_id: int, rev: int, sent: dict, instance: str | None =
             source.add("query")
         if source & set(changed):
             sets += ", latest = NULL, latest_since = NULL, checked = NULL, error = NULL"
-            sets += ", alerted = NULL, new_at = NULL"
+            sets += ", alerted = NULL, phoned = NULL, new_at = NULL"
         if {"query", "device_label", "version_label"} & set(changed):
             c.execute("DELETE FROM devices WHERE product_id = ?", (product_id,))
             sets += ", devices_read = NULL, devices_error = NULL"
