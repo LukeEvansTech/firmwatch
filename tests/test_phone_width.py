@@ -48,3 +48,4 @@ def test_the_files_table_can_narrow_to_a_tablet(env):  # noqa: F811
     assert "<th>From</th>" not in page
     for words in ("uploaded", "from vendor"):
         assert f'</time> <span class="muted">{words}</span></td>' in page, words
+        assert re.search(rf'<tr data-q="[^"]* {words} ', page), f"the search finds {words}"

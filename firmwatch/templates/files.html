@@ -10,7 +10,7 @@
     <tbody>
       {% for f in rows %}
       {% set n = notes.get((f["product_id"], f["version"])) %}
-      <tr data-q="{{ f['product'] }} {{ label }} {{ f['version'] }} {{ f['name'] }} {{ 'Uploaded' if f['origin'] == 'upload' else 'Vendor' }} {{ n.changes | map(attribute='change') | join(' ') if n }}">
+      <tr data-q="{{ f['product'] }} {{ label }} {{ f['version'] }} {{ f['name'] }} {{ 'uploaded' if f['origin'] == 'upload' else 'from vendor' }} {{ n.changes | map(attribute='change') | join(' ') if n }}">
         {% if named %}<td>{{ f["product"] }}</td>{% endif %}
         <td class="num" data-label="Version">{{ f["version"] }}</td>
         <td class="wide" data-label="File"><a href="/files/{{ f['id'] }}/{{ f['name'] | urlencode }}" download>{{ breakable(f["name"]) }}</a></td>
