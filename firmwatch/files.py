@@ -10,6 +10,7 @@ version just read). Files live under ``<data>/files/<instance>/<name>``.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import os
 import re
 import tempfile
@@ -31,6 +32,7 @@ CHUNK = 1 << 20
 # From connecting to a vendor to the last byte of its file. An hour is fieldkit's own default for
 # a saved file (``net.save_public``): 2 GB at 5 Mbit/s fits in it. An upload has no such limit.
 FETCH_SECONDS = 3600
+CUT_SHORT = "the file was cut short"
 _UNSAFE = re.compile(r"[^A-Za-z0-9._+-]+")
 LONGEST = 1000  # characters of a link or file name that a file pattern is tried on
 _SUPERMICRO_BUTTON = re.compile(
@@ -187,9 +189,26 @@ def delete(db: DB, data: Path, file_id: int, instance: str):
     return row
 
 
+def _whole(answer) -> Iterable[bytes]:
+    """The pieces of a vendor's answer, to its end. An answer that stops before the length it
+    announced only looks as if it had ended, so that is an error. One that announces no length
+    is taken as it comes, and so is one sent in chunks, whose own end is checked as it is read."""
+    length = answer.headers.get("Content-Length") or ""
+    counted = length.isascii() and length.isdigit() and not answer.headers.get("Transfer-Encoding")
+    size = 0
+    try:
+        while piece := answer.read(CHUNK):
+            size += len(piece)
+            yield piece
+    except http.client.IncompleteRead as e:
+        raise ValueError(CUT_SHORT) from e
+    if counted and size < int(length):
+        raise ValueError(CUT_SHORT)
+
+
 def fetch(db: DB, data: Path, p, version: str) -> int:
     """Download the file of ``version`` with a plain fetch from a public address, within
-    ``FETCH_SECONDS``."""
+    ``FETCH_SECONDS``. One the vendor's server ends early is not kept."""
     if p["reader"] == "nvidia":
         url, sha256 = sources.nvidia_file(p["url"], p["pattern"], version)
     else:
@@ -200,7 +219,7 @@ def fetch(db: DB, data: Path, p, version: str) -> int:
             m = Message()
             m["content-disposition"] = r.headers.get("Content-Disposition", "")
             name = safe_name(m.get_filename() or urlsplit(r.geturl()).path)
-            return save(db, data, p, version, name, url, iter(lambda: r.read(CHUNK), b""), sha256)
+            return save(db, data, p, version, name, url, _whole(r), sha256)
     except TimeoutError as e:
         if time.monotonic() - began < FETCH_SECONDS:
             raise  # a silence of ``timeout`` seconds, not the whole time
