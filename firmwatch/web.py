@@ -379,7 +379,8 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
     async def change_product(request: Request, product_id: int):
         form = await request.form()
         try:
-            store.change(db, product_id, int(str(form.get("rev", "0"))), fields(form))
+            rev, instance = int(str(form.get("rev", "0"))), str(form.get("instance", ""))
+            store.change(db, product_id, rev, fields(form), instance)
         except ValueError as e:  # Refused, or a rev that is not a number
             return refused(request, str(e) if isinstance(e, store.Refused) else "Bad form.")
         except store.Stale:

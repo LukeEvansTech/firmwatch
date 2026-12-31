@@ -23,6 +23,7 @@
 {% call fkp.fold(name, open=(opened == p["id"] | string)) %}
   <form class="pad" method="post" action="/products/{{ p['id'] }}">
     <input type="hidden" name="rev" value="{{ p['rev'] }}" />
+    <input type="hidden" name="instance" value="{{ p['instance'] }}" />
     {{ fields(p, form, "p" ~ p["id"]) }}
     <div class="row">{{ fkp.button("Apply") }}</div>
   </form>
