@@ -229,7 +229,7 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
     @app.post("/products/{product_id}/files", dependencies=writes)
     async def upload(request: Request, product_id: int):
         form = await request.form()
-        p = db.one("SELECT * FROM products WHERE id = ?", product_id)
+        p = store.product_row(db, product_id)
         version, sent = str(form.get("version", "")).strip(), form.get("file")
         if p is None:
             return refused(request, STALE, 409)
@@ -925,7 +925,7 @@ def phone(app: FastAPI, db: DB, s: Settings, start: Callable[[str], bool | str])
         except store.Refused as e:
             raise api.Problem(422, str(e)) from e
         except store.Stale as e:
-            row = db.one("SELECT * FROM products WHERE id = ?", product_id)
+            row = store.product_row(db, product_id)
             if row is None:
                 raise HTTPException(404, "No product has that number.") from e
             again = {"form": _form(row)} if row["instance"] == instance else {}

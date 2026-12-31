@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 
 from fieldkit.db import DB
 
+from . import db as store
 from . import versions
 
 NEW_DAYS = 7  # how long an announced release keeps its New badge
@@ -148,9 +149,7 @@ def by_hand(prods: list[Product]) -> list[tuple[Product, Device]]:
 
 def by_id(db: DB, product_id: int) -> Product | None:
     """The same evaluation as the list, for a single product."""
-    if not 0 < product_id < 2**63:
-        return None
-    row = db.one("SELECT * FROM products WHERE id = ?", product_id)
+    row = store.product_row(db, product_id)
     return product(db, row) if row else None
 
 

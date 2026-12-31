@@ -292,6 +292,31 @@ def test_the_phone_edits_a_product_with_the_page_s_own_form(env):  # noqa: F811
     assert client.put("/api/v1/products/99", json=filled()).status_code == 404
 
 
+def test_out_of_range_numbers_cannot_change_a_product_or_attach_a_file(env):  # noqa: F811
+    s, db, _ = env
+    pid = bmc(db)
+    client = TestClient(create_app(s, db), base_url="https://firmwatch.example.test")
+    before = dict(db.one("SELECT * FROM products WHERE id = ?", pid))
+    form = {"instance": before["instance"], "rev": before["rev"]}
+    seen = client.get(f"/api/v1/products/{pid}/form").json()["seen"]
+    proof = store.confirmation(db, pid)["proof"]
+    for number in (2**63, -(2**63) - 1, 0, 99):
+        path = f"/products/{number}"
+        assert client.put("/api/v1" + path, json={"seen": seen}).status_code == 404
+        assert client.post(path, data=form).status_code == 409
+        upload = client.post(
+            path + "/files",
+            data=form | {"version": "1.2"},
+            files={"file": ("bmc.zip", b"firmware")},
+        )
+        assert upload.status_code == 409
+        stale = {"rev": number, "instance": form["instance"], "proof": proof}
+        assert client.post(f"/products/{pid}", data=stale).status_code == 409
+        assert client.post(f"/products/{pid}/remove", data=stale).status_code == 409
+    assert dict(db.one("SELECT * FROM products WHERE id = ?", pid)) == before
+    assert db.all("SELECT * FROM files") == []
+
+
 def test_uploading_the_file_that_could_not_be_fetched_clears_the_failure(env):  # noqa: F811
     s, db, _ = env
     pid = bmc(db)
