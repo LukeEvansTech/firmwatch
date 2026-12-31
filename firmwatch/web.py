@@ -907,10 +907,9 @@ def phone(app: FastAPI, db: DB, s: Settings, start: Callable[[str], bool | str])
     @app.get("/api/v1/products/{product_id}/form")
     def form_json(product_id: int) -> dict:
         """The product's own form, as the Products page has it."""
-        row = db.one("SELECT * FROM products WHERE id = ?", product_id)
-        if row is None:
-            raise HTTPException(404, "No product has that number.")
-        return _form(row)
+        if p := status.by_id(db, product_id):
+            return _form(p.row)
+        raise HTTPException(404, "No product has that number.")
 
     @app.put("/api/v1/products/{product_id}", dependencies=writes)
     def change_json(product_id: int, sent: dict[str, str]) -> dict:
@@ -952,10 +951,9 @@ def phone(app: FastAPI, db: DB, s: Settings, start: Callable[[str], bool | str])
     @app.get("/api/v1/products/{product_id}/files")
     def files_json(product_id: int) -> dict:
         """The files kept for one product and what each version changes."""
-        row = db.one("SELECT file_error FROM products WHERE id = ?", product_id)
-        if row is None:
-            raise HTTPException(404, "No product has that number.")
-        return {"error": row["file_error"] or None, "versions": _kept(db, product_id)}
+        if p := status.by_id(db, product_id):
+            return {"error": p.row["file_error"] or None, "versions": _kept(db, product_id)}
+        raise HTTPException(404, "No product has that number.")
 
 
 def _kept(db: DB, product_id: int) -> list[dict]:
