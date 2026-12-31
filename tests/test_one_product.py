@@ -75,7 +75,7 @@ def test_a_failure_that_quotes_the_feed_is_stored_and_shown(env, monkeypatch):  
     assert why.startswith(f"no release listed for {ESCAPED}x") and len(why) == sweep.REASON
     source = db.one("SELECT error FROM run_sources WHERE run_id = ? AND name = 'Appliance'", run_id)
     assert source["error"] == why
-    page = TestClient(create_app(s, db), base_url=BASE).get("/")
+    page = TestClient(create_app(s, db), base_url=BASE).get("/issues")
     assert page.status_code == 200 and ESCAPED in page.text
 
 

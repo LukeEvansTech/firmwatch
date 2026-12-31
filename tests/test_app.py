@@ -244,14 +244,14 @@ def test_pages_forms_health_and_metrics(env, monkeypatch):
     sweep.run(db, s)
     monkeypatch.setattr(sweep, "run", lambda *a, **k: None)
     client = TestClient(create_app(s, db), base_url=BASE)
-    for path in ("/", "/devices", "/products", "/runs"):
+    for path in ("/", "/issues", "/devices", "/products", "/runs"):
         assert client.get(path).status_code == 200, path
     assert "node-a" in client.get("/").text
     assert "prometheus.example.test" not in client.get("/products").text
-    # a product whose check failed is named on every status line, the shared Runs page's too
+    # a product whose check failed is counted beside the Issues tab, the shared Runs page's too
     db.run("UPDATE products SET error = 'no version on the page' WHERE id = ?", pid)
     for path in ("/", "/runs"):
-        assert "Board X BMC: no version on the page" in client.get(path).text, path
+        assert re.search(r"Issues\s*<b[^>]*>1</b>", client.get(path).text), path
     assert "Check now" in client.get("/runs").text and "Run now" not in client.get("/runs").text
     db.run("UPDATE products SET error = '' WHERE id = ?", pid)
     rev = db.one("SELECT rev FROM products WHERE id = ?", pid)["rev"]

@@ -29,6 +29,7 @@ HERE = Path(__file__).parent
 
 TABS = [
     ("updates", "Updates", "/"),
+    ("issues", "Issues", "/issues"),
     ("devices", "Devices", "/devices"),
     ("products", "Products", "/products"),
     ("files", "Files", "/files"),
@@ -49,32 +50,21 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
     writes = [Depends(guard.same_origin)]
 
     def chrome(nav: str, all_products=None) -> dict:
-        """What the base page reads on every page: the tabs' count and the status line."""
+        """What the base page reads on every page: the tabs' counts and the status line."""
         if all_products is None:
             all_products = status.products(db)
-        behind = sum(len(p.behind) for p in all_products)
+        counts = {
+            # one per row on each page; no number beside a tab with nothing on its page
+            "updates": sum(len(p.behind) for p in all_products),
+            "issues": len(status.issues(all_products)),
+        }
         return {
             "nav": nav,
             "version": s.common.version,
             "sign_out_url": s.common.sign_out_url,
             "running": runs.busy(db),
             "last": db.one("SELECT * FROM runs ORDER BY id DESC LIMIT 1"),
-            # one per row on the Updates page; no number beside the tab when nothing is behind
-            "counts": {"updates": behind} if behind else {},
-            "status_extra": [
-                (
-                    "bad",
-                    f"{p.row['name']}: "
-                    + (p.row["error"] or f"installed versions not read: {p.row['devices_error']}"),
-                )
-                for p in all_products
-                if p.row["error"] or p.row["devices_error"]
-            ]
-            + [
-                ("bad", f"{p.row['name']} file fetch failed: {p.row['file_error']}")
-                for p in all_products
-                if nav == "products" and p.row["file_error"]
-            ],
+            "counts": {tab: n for tab, n in counts.items() if n},
             "states": status.STATES,
         }
 
@@ -102,6 +92,22 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             skipped=status.skipped(prods),
             iso=api.iso,
             by_hand=status.by_hand(prods),
+        )
+
+    @app.get("/issues", response_class=HTMLResponse)
+    def issues(request: Request):
+        prods = status.products(db)
+        found = status.issues(prods)
+        return page(
+            request,
+            "issues.html",
+            "issues",
+            all_products=prods,
+            groups=[
+                (kind, *words, [i for i in found if i.kind == kind])
+                for kind, words in status.ISSUES.items()
+                if any(i.kind == kind for i in found)
+            ],
         )
 
     @app.post("/products/{product_id}/installed", dependencies=writes)
@@ -278,7 +284,6 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
         noun="check",  # the page's words: "Check now", "Last check", as on the app's own pages
         doing="Checking",
         context=lambda request: chrome("runs"),
-        status=lambda request: chrome("runs")["status_extra"],  # the failed products, as elsewhere
     )
 
     def mailed(fields: dict[str, str]) -> tuple[status.Product, str]:

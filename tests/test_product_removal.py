@@ -140,7 +140,7 @@ def test_retained_install_form_checks_the_reading_and_the_product(tmp_path, monk
     assert (saved["reads"], saved["installed"]) == ("1.1", "1.3")
 
 
-def test_product_fetch_errors_refresh_outside_the_preserved_form(tmp_path, monkeypatch):
+def test_product_fetch_errors_are_on_issues_outside_the_preserved_form(tmp_path, monkeypatch):
     monkeypatch.setenv("FIRMWATCH_DATA", str(tmp_path))
     monkeypatch.setenv("FIRMWATCH_PUBLIC_URL", BASE)
     settings = config.load()
@@ -150,12 +150,13 @@ def test_product_fetch_errors_refresh_outside_the_preserved_form(tmp_path, monke
     with runs.only(db):
         db.run("UPDATE products SET file_error = 'Download failed' WHERE id = ?", pid)
         page = client.get(f"/products?open={pid}").text
-        status = page.split('data-runs-panel="status"', 1)[1].split("</div>", 1)[0]
-        assert "Board X BMC" in status and "Download failed" in status
         form = page.split(f'action="/products/{pid}"', 1)[1].split("</form>", 1)[0]
         assert "Download failed" not in form
+        # the failure is on Issues, in the part of the page a running check refreshes
+        listed = client.get("/issues").text.split('data-runs-panel="issues"', 1)[1]
+        assert "Board X BMC" in listed and "Download failed" in listed
         db.run("UPDATE products SET file_error = NULL WHERE id = ?", pid)
-    assert "Download failed" not in client.get("/products").text
+    assert "Download failed" not in client.get("/issues").text
 
 
 def test_upload_requires_the_product_instance_and_revision_seen_on_the_form(tmp_path, monkeypatch):

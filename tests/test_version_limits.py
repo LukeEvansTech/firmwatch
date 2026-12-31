@@ -45,7 +45,7 @@ def test_a_refused_latest_version_fails_its_own_product_only(env, version, why):
     assert board.row["latest"] == "1.0" and board.state == "failed"
     assert why in board.row["error"]
     assert gateway.state == "behind" and state["pushed"] == ["New firmware: Gateway OS"]
-    page = TestClient(create_app(s, db), base_url=BASE).get("/")
+    page = TestClient(create_app(s, db), base_url=BASE).get("/issues")
     assert page.status_code == 200 and why in page.text
 
 
@@ -69,7 +69,7 @@ def test_a_refused_installed_version_keeps_the_last_reading(
     board, gateway = status.products(db)
     assert [(d.installed, d.state) for d in board.devices] == [("1.0", "failed")]
     assert why in board.row["devices_error"] and gateway.state == "current"
-    page = TestClient(create_app(s, db), base_url=BASE).get("/")
+    page = TestClient(create_app(s, db), base_url=BASE).get("/issues")
     assert page.status_code == 200 and why in page.text
 
 
