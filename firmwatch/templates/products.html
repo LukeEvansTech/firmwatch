@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import glyph, tile %}
 {% block title %}Products{% endblock %}
 {% macro fields(p, form, key) %}
 {# This form is on the page once per product, so every field's ID carries the form's key. #}
@@ -12,14 +13,22 @@
 {% block main %}
 {{ fkp.page_head("Products", level=1) }}
 {% if rows %}{{ fkp.finder("watched", placeholder="Product") }}{% endif %}
+{% if kinds %}
+<nav class="chips" aria-label="Kind of device">
+  <a class="chip kind" href="/products"{% if not kind %} aria-current="true"{% endif %}>All <span class="num">{{ total }}</span></a>
+  {% for k in kinds %}
+  <a class="chip kind" href="{{ fk.href('/products', kind=k.value) }}"{% if kind == k.value %} aria-current="true"{% endif %}>{{ glyph(k.value) }}{{ k.label }} <span class="num">{{ k.count }}</span></a>
+  {% endfor %}
+</nav>
+{% endif %}
 <section class="panel">
   {{ fkp.panel_head("Watched", rows | length, "product") }}
 <ul class="plain" id="watched">
 {% for p in rows %}
 {# the anchor a saved product returns to #}
-<li id="p{{ p['id'] }}" data-q="{{ p['name'] }} {{ readers[p['reader']] }}">
+<li id="p{{ p['id'] }}" data-q="{{ p['name'] }} {{ p['maker'] }} {{ readers[p['reader']] }}">
 {# How it is read is a phrase, not a word: .row puts the badge under the name on a phone. #}
-{% set name %}<span class="row"><span>{{ p["name"] }}</span>{{ fkp.badge(readers[p["reader"]]) }}</span>{% endset %}
+{% set name %}<span class="row"><span class="named">{{ tile(logos.get(p["maker"].lower()), p["kind"]) }}<span>{{ p["name"] }}</span></span>{{ fkp.badge(readers[p["reader"]]) }}</span>{% endset %}
 {% call fkp.fold(name, open=(opened == p["id"] | string)) %}
   <form class="pad" method="post" action="/products/{{ p['id'] }}">
     <input type="hidden" name="rev" value="{{ p['rev'] }}" />
@@ -37,9 +46,32 @@
 <span id="add"></span>
 {% call fkp.fold("Add a product", open=(opened == "add")) %}
   <form class="pad" method="post" action="/products">
-    {{ fields({"name": "", "reader": "none", "url": "", "component": "", "pattern": "", "scheme": "dotted", "query": "", "device_label": "", "version_label": "", "installed": "", "file": "", "notes_url": "", "update_url": ""}, form, "new") }}
+    {{ fields({"name": "", "reader": "none", "url": "", "component": "", "pattern": "", "scheme": "dotted", "query": "", "device_label": "", "version_label": "", "installed": "", "file": "", "notes_url": "", "update_url": "", "maker": "", "kind": ""}, form, "new") }}
     <div class="row">{{ fkp.button("Add product") }}</div>
   </form>
+{% endcall %}
+</section>
+{# enctype is the browser's own word for a form with a file #}
+{% macro upload(name, replaces, key) %}
+<form class="pad" method="post" action="/logos" enctype="multipart/form-data">
+  <input type="hidden" name="replaces" value="{{ replaces }}" />
+  {% if replaces %}<input type="hidden" name="name" value="{{ name }}" />{% else %}{{ fkp.text("name", "Maker or host", required=true, maxlength=120, id=key ~ "-name", help="A maker as its products name it, or a host as Updates lists it.") }}{% endif %}
+  {{ fkp.file("file", "Picture", accept="image/png", required=true, note="A square PNG, at most 1024 pixels wide and 256 KB.", id=key ~ "-file") }}
+  <div class="row">{{ fkp.button("Replace logo" if replaces else "Add logo") }}</div>
+</form>
+{% endmacro %}
+<section class="panel">
+<span id="logos"></span>
+{% call fkp.fold("Logos", count=kept_logos | length, open=(opened == "logos")) %}
+  {{ upload("", "", "logo-new") }}
+  <ul class="plain">
+  {% for l in kept_logos %}
+  <li>
+    {% set name %}<span class="named">{{ tile("/logos/" ~ l["sha256"], "") }}<span>{{ l["name"] }}</span></span>{% endset %}
+    {% call fkp.fold(name) %}{{ upload(l["name"], l["sha256"], "logo-" ~ loop.index) }}{% endcall %}
+  </li>
+  {% endfor %}
+  </ul>
 {% endcall %}
 </section>
 {% endblock %}

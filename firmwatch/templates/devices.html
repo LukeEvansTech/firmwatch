@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import source %}
+{% from "_macros.html" import source, tile %}
 {% block title %}Devices{% endblock %}
 {% block main %}
 {{ fkp.page_head("Devices", level=1) }}
@@ -7,7 +7,8 @@
 <div data-runs-panel="devices" id="devices">
 {% for p in products %}
 <section class="panel index" data-find-group>
-  {% call fkp.panel_head(p.row["name"]) %}{{ fkp.badge(*states[p.state]) }}{% endcall %}
+  {% set name %}<span class="named">{{ tile(p.logo, p.row["kind"]) }}<span>{{ p.row["name"] }}</span></span>{% endset %}
+  {% call fkp.panel_head(name) %}{{ fkp.badge(*states[p.state]) }}{% endcall %}
   <div class="pad">
     <dl class="facts">
       <dt>Latest</dt>

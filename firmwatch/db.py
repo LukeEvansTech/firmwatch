@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from collections import Counter
 from pathlib import Path
 from urllib.parse import SplitResult, urlsplit
 
@@ -46,7 +47,20 @@ FIELDS = (
     "file",
     "notes_url",
     "update_url",
+    "maker",
+    "kind",
 )
+
+# What sort of device a product is: its icon without a logo, and the Products page's filter.
+KINDS = {
+    "": "Not set",
+    "server": "Servers",
+    "drive": "Drives",
+    "network": "Network",
+    "power": "Power",
+    "printer": "Printers",
+    "home": "Home",
+}
 
 SCHEME_LABELS = {
     "dotted": "Dotted numbers (7.25.2)",
@@ -108,6 +122,20 @@ FORM: tuple[tuple[str, str, str, str, dict[str, str]], ...] = (
         "The device's own page, or wherever you install its firmware. The product's name on Updates"
         " links there.",
         {},
+    ),
+    (
+        "maker",
+        "text",
+        "Maker",
+        "Whose logo the product carries. Logos are added at the foot of the Products page.",
+        {},
+    ),
+    (
+        "kind",
+        "choice",
+        "Kind",
+        "Filters the list, and is the icon of a maker with no logo.",
+        KINDS,
     ),
     (
         "query",
@@ -198,6 +226,12 @@ CREATE TABLE IF NOT EXISTS notes (
     made TEXT NOT NULL,
     PRIMARY KEY (product_id, version)
 );
+-- A maker's or a host's logo. Data, not code: which makers are here says what hardware is owned.
+CREATE TABLE IF NOT EXISTS logos (
+    name TEXT PRIMARY KEY COLLATE NOCASE,
+    sha256 TEXT NOT NULL,
+    png BLOB NOT NULL
+);
 """
 
 
@@ -221,6 +255,8 @@ def migrate(c: sqlite3.Connection) -> None:
     add_column(c, "products", "update_url", "TEXT NOT NULL DEFAULT ''")
     # The version whose alert a phone took while the alert channel refused it.
     add_column(c, "products", "phoned", "TEXT")
+    add_column(c, "products", "maker", "TEXT NOT NULL DEFAULT ''")
+    add_column(c, "products", "kind", "TEXT NOT NULL DEFAULT ''")
 
 
 _NOT_IN_HOST = re.compile(r"""[\s"%<>\\^`{|}]""")
@@ -242,6 +278,12 @@ def open_db(path: Path) -> DB:
     return db
 
 
+def kinds(rows) -> list[dict]:
+    """The kinds these products have, with how many of each: the filter above the list."""
+    n = Counter(r["kind"] for r in rows)
+    return [{"value": k, "label": label, "count": n[k]} for k, label in KINDS.items() if k and n[k]]
+
+
 def _split(url: str) -> SplitResult:
     try:
         u = urlsplit(url)
@@ -261,6 +303,10 @@ def check(p: dict) -> None:
         raise Refused("Choose a version scheme.")
     if p["component"] not in COMPONENTS:
         raise Refused("Component is BIOS, BMC or nothing.")
+    if p.get("kind", "") not in KINDS:
+        raise Refused("Choose a kind from the list.")
+    if len(p.get("maker", "")) > 120:
+        raise Refused("A maker is at most 120 characters.")
     if p["url"]:
         u = _split(p["url"])
         if u.scheme not in ("http", "https") or not u.hostname:

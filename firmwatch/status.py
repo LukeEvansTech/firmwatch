@@ -10,9 +10,11 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass, field
 
+from fieldkit import find
 from fieldkit.db import DB
 
 from . import db as store
+from . import logos as pictures
 from . import versions
 
 NEW_DAYS = 7  # how long an announced release keeps its New badge
@@ -72,6 +74,7 @@ class Device:
     saved: str = ""
     by_hand: str = ""  # why the installed version was set by hand over what the source reads
     reads: str = ""  # what the source reads, when the installed version was set by hand
+    logo: str = ""  # the address of its host's logo
 
     @property
     def host(self) -> str:
@@ -86,6 +89,7 @@ class Device:
 class Product:
     row: dict
     devices: list[Device] = field(default_factory=list)
+    logo: str = ""  # the address of its maker's logo
 
     @property
     def new(self) -> bool:
@@ -111,8 +115,9 @@ class Product:
         return "current"
 
 
-def product(db: DB, row) -> Product:
+def product(db: DB, row, logos: dict[str, str] | None = None) -> Product:
     row = dict(row)
+    logos = pictures.addresses(db) if logos is None else logos
     if row["query"]:
         found = db.all(
             "SELECT device, installed FROM devices WHERE product_id = ? ORDER BY device", row["id"]
@@ -148,8 +153,9 @@ def product(db: DB, row) -> Product:
         if s == "behind" and n in skips:
             d.state, d.skip = "skipped", skips[n]["reason"]
             d.skip_instance = skips[n]["instance"]
+        d.logo = logos.get(d.host.lower(), "")
         found.append(d)
-    return Product(row, found)
+    return Product(row, found, logos.get(row["maker"].lower(), ""))
 
 
 def _device(row, installed: str, stale: bool) -> str:
@@ -189,4 +195,24 @@ def by_id(db: DB, product_id: int) -> Product | None:
 
 def products(db: DB) -> list[Product]:
     """Every product, by name."""
-    return [product(db, r) for r in db.all("SELECT * FROM products ORDER BY name")]
+    logos = pictures.addresses(db)
+    return [product(db, r, logos) for r in db.all("SELECT * FROM products ORDER BY name")]
+
+
+def found(q: str, p: Product) -> bool:
+    """Whether the phone's search finds a product: by its own words, or by those with one device's,
+    which is what a row of the Devices page is searched by."""
+    own = (p.row["name"], p.row["latest"])
+    return find.matches(q, *own, STATES[p.state][0]) or any(
+        find.matches(
+            q,
+            *own,
+            d.name or "Typed",
+            d.installed,
+            STATES[d.state][0],
+            d.reads,
+            d.skip,
+            d.by_hand,
+        )
+        for d in p.devices
+    )

@@ -44,7 +44,7 @@ Pages: **Updates** (what is behind, newest release first, with a New badge for a
 release is announced, and new releases with no installed version to compare above it; a release can be skipped on one
 device with a reason, until a newer one comes; one row per device, by host; a version can be set
 by hand while a source lags behind a flash), **Devices** (every device against
-its product's latest), **Products** (one form per product), **Files** (every version kept, with uploads, and each version's release notes: what it changes, summarised
+its product's latest), **Products** (one form per product, filtered by kind, and the logos of makers and hosts), **Files** (every version kept, with uploads, and each version's release notes: what it changes, summarised
 by the self-hosted model from the vendor page, the product's release notes page if it has one, and the documents in the file, each change shown with the words it came from), **Runs**.
 
 The iPhone app reads the same standing as JSON under `/api/v1` (`updates`, `products`, `products/{id}/files`

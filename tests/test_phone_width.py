@@ -13,8 +13,11 @@ def test_a_products_badge_can_go_under_its_name(env):  # noqa: F811
     s, db, _ = env
     store.add(db, product(name="Board <X>", reader="none"))
     page = TestClient(create_app(s, db), base_url=BASE).get("/products").text
-    row = r'<summary><span class="row"><span>Board &lt;X&gt;</span><span class="badge">'
-    assert re.search(row + re.escape(store.READERS["none"]) + "</span></span></summary>", page)
+    row = r'<summary><span class="row"><span class="named">.*<span>Board &lt;X&gt;</span></span>'
+    row += r'<span class="badge">'
+    assert re.search(
+        row + re.escape(store.READERS["none"]) + "</span></span></summary>", page, re.S
+    )
 
 
 def test_a_files_long_cells_take_the_whole_row(env):  # noqa: F811

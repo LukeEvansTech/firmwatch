@@ -1,0 +1,122 @@
+"""Makers' and hosts' logos, and the kinds the product lists are filtered by. All invented."""
+
+import struct
+
+import pytest
+from fastapi.testclient import TestClient
+from firmwatch import db as store
+from firmwatch import logos, status
+from firmwatch.web import create_app
+from test_app import BASE, env, product  # noqa: F401  # pylint: disable=unused-import
+
+
+def png(side=64, tail=b"", height=None):
+    size = struct.pack(">II", side, side if height is None else height)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + struct.pack(">I", 13)
+        + b"IHDR"
+        + size
+        + b"\x08\x06\0\0\0"
+        + tail
+        + b"\0" * 8
+    )
+
+
+def client(s, db):
+    return TestClient(create_app(s, db), base_url=BASE, follow_redirects=False)
+
+
+def send(c, name, picture, replaces="", origin=BASE):
+    return c.post(
+        "/logos",
+        data={"name": name, "replaces": replaces},
+        files={"file": ("logo.png", picture, "image/png")},
+        headers={"Origin": origin},
+    )
+
+
+def test_a_logo_is_shown_for_its_maker_and_its_host(env):  # noqa: F811
+    s, db, _ = env
+    one = store.add(
+        db,
+        product(
+            name="Card X",
+            reader="none",
+            maker="Acme",
+            kind="network",
+            query="q",
+            device_label="a",
+            version_label="b",
+        ),
+    )
+    db.run("INSERT INTO devices VALUES (?, 'fw-1 slot2', '1.0')", one)
+    c = client(s, db)
+    assert send(c, "acme", png(tail=b"maker")).status_code == 303
+    assert send(c, "FW-1", png(tail=b"host")).status_code == 303
+    p = status.by_id(db, one)
+    assert p and p.logo and p.devices[0].logo and p.logo != p.devices[0].logo
+    got = c.get(p.logo)
+    assert got.content == png(tail=b"maker") and got.headers["content-type"] == "image/png"
+    sent = c.get(f"/api/v1/products/{one}").json()
+    assert (sent["logo"], sent["kind"]) == (p.logo, "network")
+    assert sent["devices"][0]["logo"] == p.devices[0].logo
+    for page in ("/products", "/devices"):
+        assert p.logo in c.get(page).text
+    assert c.get("/logos/none").status_code == 404
+
+
+def test_a_logo_is_replaced_only_when_it_is_the_one_shown(env):  # noqa: F811
+    s, db, _ = env
+    c = client(s, db)
+    assert send(c, "Acme", png()).status_code == 303
+    shown = logos.addresses(db)["acme"].rsplit("/", 1)[1]
+    assert send(c, "ACME", png(tail=b"b")).status_code == 409  # already kept
+    assert send(c, "Acme", png(tail=b"b"), "stale").status_code == 409
+    assert logos.addresses(db)["acme"].endswith(shown)
+    assert send(c, "Acme", png(tail=b"b"), shown).status_code == 303
+    assert not logos.addresses(db)["acme"].endswith(shown)
+
+
+@pytest.mark.parametrize(
+    "name, picture",
+    [
+        ("", png()),
+        ("Acme ", png()),
+        ("Acme", b"<svg onload=alert(1)>"),
+        ("Acme", png()[:20]),
+        ("Acme", png(height=32)),
+        ("Acme", png(0)),
+        ("Acme", png(2048)),
+        ("Acme", png(tail=b"0" * logos.BYTES)),
+    ],
+)
+def test_a_bad_logo_is_refused(env, name, picture):  # noqa: F811
+    s, db, _ = env
+    assert send(client(s, db), name, picture).status_code == 400
+    assert not logos.addresses(db)
+
+
+def test_a_logo_from_another_site_is_refused(env):  # noqa: F811
+    s, db, _ = env
+    assert send(client(s, db), "Acme", png(), origin="https://other.example").status_code == 403
+    assert not logos.addresses(db)
+
+
+def test_products_are_filtered_by_kind(env):  # noqa: F811
+    s, db, _ = env
+    for name, kind in (("Disk A", "drive"), ("Disk B", "drive"), ("Lamp", "home"), ("Box", "")):
+        store.add(db, product(name=name, reader="none", kind=kind))
+    c = client(s, db)
+    page = c.get("/products?kind=drive").text
+    assert "Disk A" in page and "Remove Lamp" not in page
+    got = c.get("/api/v1/products?kind=drive").json()
+    assert [p["name"] for p in got["items"]] == ["Disk A", "Disk B"] and got["total"] == 2
+    drives = {"value": "drive", "label": "Drives", "count": 2}
+    assert got["kinds"] == [drives, {"value": "home", "label": "Home", "count": 1}]
+    assert c.get("/api/v1/products?q=Lamp").json()["kinds"][0]["value"] == "home"
+
+
+def test_a_kind_off_the_list_is_refused(env):  # noqa: F811
+    with pytest.raises(store.Refused):
+        store.add(env[1], product(name="Box", reader="none", kind="boat"))

@@ -16,12 +16,12 @@ from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from fieldkit import api, design, find, guard, mail, metrics, pages, people, runs, scheduler
+from fieldkit import api, design, guard, mail, metrics, pages, people, runs, scheduler
 from fieldkit.db import DB
 from pydantic import BaseModel
 
 from . import db as store
-from . import files, notes, status, sweep
+from . import files, logos, notes, status, sweep
 from .config import Settings
 
 HERE = Path(__file__).parent
@@ -196,11 +196,18 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
 
     @app.get("/products", response_class=HTMLResponse)
     def products(request: Request):
+        rows = db.all("SELECT * FROM products ORDER BY name")
+        kind = request.query_params.get("kind", "")
         return page(
             request,
             "products.html",
             "products",
-            rows=db.all("SELECT * FROM products ORDER BY name"),
+            rows=[r for r in rows if kind in ("", r["kind"])],
+            total=len(rows),
+            kind=kind,
+            kinds=store.kinds(rows),
+            logos=logos.addresses(db),
+            kept_logos=db.all("SELECT name, sha256 FROM logos ORDER BY name"),
             readers=store.READERS,
             form=store.FORM,
             opened=request.query_params.get("open", ""),  # the product a form just went back to
@@ -425,6 +432,7 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             "file_fetches_failed": sum(1 for p in prods if p.row["file_error"]),
         }
 
+    logos.mount(app, db, writes, refused)
     phone(app, db, s, start)
     metrics.mount(
         app,
@@ -625,11 +633,14 @@ def _product(p: status.Product) -> dict:
         "error": row["error"] or None,
         "devices_error": row["devices_error"] or None,
         "url": row["url"] or None,
+        "logo": p.logo or None,
+        "kind": row["kind"] or None,
         "devices": [
             {
                 "name": d.name,
                 "host": d.host or "Typed",
                 "part": d.part,
+                "logo": d.logo or None,
                 "installed": d.installed,
                 **_state(d.state),
                 "skip": d.skip or None,
@@ -641,25 +652,6 @@ def _product(p: status.Product) -> dict:
             for d in p.devices
         ],
     }
-
-
-def _found(q: str, p: status.Product) -> bool:
-    """Whether the phone's search finds a product: by its own words, or by those with one device's,
-    which is what a row of the Devices page is searched by."""
-    own = (p.row["name"], p.row["latest"])
-    return find.matches(q, *own, status.STATES[p.state][0]) or any(
-        find.matches(
-            q,
-            *own,
-            d.name or "Typed",
-            d.installed,
-            status.STATES[d.state][0],
-            d.reads,
-            d.skip,
-            d.by_hand,
-        )
-        for d in p.devices
-    )
 
 
 class Skip(BaseModel):
@@ -877,11 +869,13 @@ def phone(app: FastAPI, db: DB, s: Settings, start: Callable[[str], bool | str])
         }
 
     @app.get("/api/v1/products")
-    def products_json(request: Request, q: str = "") -> dict:
+    def products_json(request: Request, q: str = "", kind: str = "") -> dict:
         n = api.page_number(request)
-        prods = [p for p in status.products(db) if _found(q, p)]
+        found = [p for p in status.products(db) if status.found(q, p)]
+        prods = [p for p in found if kind in ("", p.row["kind"])]
         shown = prods[(n - 1) * api.PER_PAGE : n * api.PER_PAGE]
-        return api.paged([_product(p) for p in shown], n, len(prods))
+        kinds = store.kinds([p.row for p in found])
+        return api.paged([_product(p) for p in shown], n, len(prods)) | {"kinds": kinds}
 
     @app.post("/api/v1/products/{product_id}/skip", dependencies=writes)
     def skip_json(product_id: int, sent: Skip) -> dict:

@@ -12,9 +12,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from fieldkit import runs, scheduler
 from firmwatch import db as store
-from firmwatch import files, status, sweep, versions
+from firmwatch import files, logos, status, sweep, versions
 from firmwatch.web import create_app, phone
 from test_app import bmc, env, product  # noqa: F401  # pylint: disable=unused-import
+from test_logos import png
 
 FIXTURES = Path(__file__).parent / "fixtures" / "phone"
 # "product" is the route a tapped alert opens: one product by its number
@@ -32,16 +33,18 @@ SAVED = "2026-01-02 08:00:00"
 def invented(db, s, state):
     """One product in each standing the phone draws."""
     for name, more in (
-        ("Board X BMC", {"query": "bmc_info"} | QUERY),
-        ("Rack PDU network card", {"query": "pdu_info"} | QUERY),
-        ("Drive D7 SSD", {"query": "disk_info"} | QUERY),
-        ("Switch S24", {"installed": "7.2.0"}),
-        ("Router R5", {}),
-        ("Camera hub", {"installed": "2.0.1"}),
+        ("Board X BMC", {"query": "bmc_info", "maker": "Acme", "kind": "server"} | QUERY),
+        ("Rack PDU network card", {"query": "pdu_info", "kind": "power"} | QUERY),
+        ("Drive D7 SSD", {"query": "disk_info", "kind": "drive"} | QUERY),
+        ("Switch S24", {"installed": "7.2.0", "maker": "Acme", "kind": "network"}),
+        ("Router R5", {"kind": "network"}),
+        ("Camera hub", {"installed": "2.0.1", "kind": "home"}),
     ):
         slug = name.lower().replace(" ", "-")
         store.add(db, product(name=name, url=f"https://vendor.example/{slug}", **PATTERN, **more))
-    store.add(db, product(name="Label printer", reader="none"))
+    store.add(db, product(name="Label printer", reader="none", kind="printer"))
+    logos.save(db, "Acme", png(tail=b"maker"), "")
+    logos.save(db, "node-b", png(tail=b"host"), "")
     state["latest"] = {
         "Board X BMC": "1.4.2",
         "Rack PDU network card": "3.1.0",

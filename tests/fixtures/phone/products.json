@@ -14,11 +14,14 @@
       "error": null,
       "devices_error": null,
       "url": "https://vendor.example/board-x-bmc",
+      "logo": "/logos/11cd82a7ad6b5fc34db2a2decbd02afbe73fa8746a4ce09a0679997261681c64",
+      "kind": "server",
       "devices": [
         {
           "name": "node-a",
           "host": "node-a",
           "part": "",
+          "logo": null,
           "installed": "1.4.2",
           "state": "current",
           "state_label": "Up to date",
@@ -32,6 +35,7 @@
           "name": "node-b",
           "host": "node-b",
           "part": "",
+          "logo": "/logos/dfa7dc232362da68f9bc1f0b1da09dec2fa998080fb09fedc540bd1f06889b51",
           "installed": "1.3.9",
           "state": "behind",
           "state_label": "Behind",
@@ -45,6 +49,7 @@
           "name": "node-c",
           "host": "node-c",
           "part": "",
+          "logo": null,
           "installed": "1.3.9",
           "state": "skipped",
           "state_label": "Skipped",
@@ -70,11 +75,14 @@
       "error": "no version on the page",
       "devices_error": null,
       "url": "https://vendor.example/camera-hub",
+      "logo": null,
+      "kind": "home",
       "devices": [
         {
           "name": "",
           "host": "Typed",
           "part": "",
+          "logo": null,
           "installed": "2.0.1",
           "state": "failed",
           "state_label": "Check failed",
@@ -100,11 +108,14 @@
       "error": null,
       "devices_error": null,
       "url": "https://vendor.example/drive-d7-ssd",
+      "logo": null,
+      "kind": "drive",
       "devices": [
         {
           "name": "node-a sda",
           "host": "node-a",
           "part": "sda",
+          "logo": null,
           "installed": "9.0.3",
           "state": "current",
           "state_label": "Up to date",
@@ -118,6 +129,7 @@
           "name": "node-a sdb",
           "host": "node-a",
           "part": "sdb",
+          "logo": null,
           "installed": "9.0.3",
           "state": "current",
           "state_label": "Up to date",
@@ -132,6 +144,7 @@
           "name": "node-b sda",
           "host": "node-b",
           "part": "sda",
+          "logo": "/logos/dfa7dc232362da68f9bc1f0b1da09dec2fa998080fb09fedc540bd1f06889b51",
           "installed": "9.0.3",
           "state": "current",
           "state_label": "Up to date",
@@ -157,6 +170,8 @@
       "error": null,
       "devices_error": null,
       "url": null,
+      "logo": null,
+      "kind": "printer",
       "devices": []
     },
     {
@@ -173,11 +188,14 @@
       "error": null,
       "devices_error": null,
       "url": "https://vendor.example/rack-pdu-network-card",
+      "logo": null,
+      "kind": "power",
       "devices": [
         {
           "name": "pdu-1",
           "host": "pdu-1",
           "part": "",
+          "logo": null,
           "installed": "3.0.4",
           "state": "behind",
           "state_label": "Behind",
@@ -203,6 +221,8 @@
       "error": null,
       "devices_error": null,
       "url": "https://vendor.example/router-r5",
+      "logo": null,
+      "kind": "network",
       "devices": []
     },
     {
@@ -219,11 +239,14 @@
       "error": null,
       "devices_error": null,
       "url": "https://vendor.example/switch-s24",
+      "logo": "/logos/11cd82a7ad6b5fc34db2a2decbd02afbe73fa8746a4ce09a0679997261681c64",
+      "kind": "network",
       "devices": [
         {
           "name": "",
           "host": "Typed",
           "part": "",
+          "logo": null,
           "installed": "7.2.0",
           "state": "current",
           "state_label": "Up to date",
@@ -239,5 +262,37 @@
   "page": 1,
   "pages": 1,
   "per_page": 50,
-  "total": 7
+  "total": 7,
+  "kinds": [
+    {
+      "value": "server",
+      "label": "Servers",
+      "count": 1
+    },
+    {
+      "value": "drive",
+      "label": "Drives",
+      "count": 1
+    },
+    {
+      "value": "network",
+      "label": "Network",
+      "count": 2
+    },
+    {
+      "value": "power",
+      "label": "Power",
+      "count": 1
+    },
+    {
+      "value": "printer",
+      "label": "Printers",
+      "count": 1
+    },
+    {
+      "value": "home",
+      "label": "Home",
+      "count": 1
+    }
+  ]
 }
