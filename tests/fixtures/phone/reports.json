@@ -51,8 +51,8 @@
     {
       "kind": "bars",
       "title": "Devices behind",
-      "note": "How many of each product's devices are behind its latest version, and how many days ago that version was first read. How long a device has been behind is not recorded.",
-      "empty": "No device is behind.",
+      "note": "How many of each product's devices are behind its latest version, and for how many days that has been its latest version. How long a device has been behind is not recorded.",
+      "empty": "No device is known to be behind: 4 of 11 could not be compared.",
       "rows": [
         {
           "label": "Board X BMC",
@@ -70,8 +70,8 @@
     },
     {
       "kind": "bars",
-      "title": "Days since each latest version was first read",
-      "note": "Covers 5 of 7 products: the ones with a latest version read. A version that was already out when its product was first read is older than this says.",
+      "title": "Days since each product's latest version changed",
+      "note": "Covers 5 of 7 products: the ones with a latest version read. The first read of a product counts as a change, so a version that was already out by then is older than this says.",
       "empty": "No latest version has been read yet.",
       "rows": [
         {

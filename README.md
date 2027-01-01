@@ -46,8 +46,8 @@ device with a reason, until a newer one comes; one row per device, by host; a ve
 by hand while a source lags behind a flash), **Devices** (every device against
 its product's latest), **Products** (one form per product, filtered by kind, and the logos of makers and hosts), **Files** (every version kept, with uploads, and each version's release notes: what it changes, summarised
 by the self-hosted model from the vendor page, the product's release notes page if it has one, and the documents in the file, each change shown with the words it came from), **Reports** (figures: where every device stands,
-the products with devices behind, how long ago each latest version was first read, the vendor reads
-that failed in the last 30 days, the versions kept each week and the storage each product's files
+the products with devices behind, how long since each product's latest version changed, the vendor
+reads that failed in the last 30 days, the versions kept each week and the storage each product's files
 take), **Runs**.
 
 The iPhone app reads the same standing as JSON under `/api/v1` (`updates`, `products`, `products/{id}/files`

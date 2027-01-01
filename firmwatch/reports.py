@@ -2,9 +2,10 @@
 
 Where a device stands comes from ``status.products``, as on every page, so a figure here can
 never disagree with Updates. Nothing here knows the day a vendor released a version, how long a
-device has been behind or which versions a product had before: ``latest_since`` is when the
-version a product has now was first read, the devices are written again at every read, and a
-file's date is the day it was kept."""
+device has been behind or which versions a product had before: ``latest_since`` is when a
+product's latest version last changed (its first read, or a pulled release coming back, is a
+change too), the devices are written again at every read, and a file's date is the day it was
+kept."""
 
 from __future__ import annotations
 
@@ -12,12 +13,14 @@ import collections
 import datetime as dt
 from typing import Any
 
+from fastapi import Request
+from fastapi.responses import HTMLResponse
 from fieldkit import pages
 from fieldkit import reports as fk
 from fieldkit import runs
 from fieldkit.db import DB
 
-from . import status
+from . import notes, status, sweep
 
 WINDOW = 30  # the days of checks the failed reads are counted over
 TOP = 10  # the bars of a ranked section: a phone would scroll past fifty
@@ -46,9 +49,8 @@ def top(rows: list[Any]) -> tuple[list[Any], str]:
     return rows[:TOP], more
 
 
-def fleet(prods: list[status.Product]) -> dict[str, Any]:
+def fleet(n: collections.Counter[str]) -> dict[str, Any]:
     """The tiles: every device by where it stands, in the words and colours the pages use."""
-    n = collections.Counter(d.state for p in prods for d in p.devices)
     total = n.total()
     of = f"of {pages.count(total, 'device', sep=True)}"
     tiles = [
@@ -65,8 +67,12 @@ def fleet(prods: list[status.Product]) -> dict[str, Any]:
     )
 
 
-def behind(prods: list[status.Product], now: dt.datetime) -> dict[str, Any]:
-    """The products with a device behind, the most devices first."""
+def behind(
+    prods: list[status.Product], n: collections.Counter[str], now: dt.datetime
+) -> dict[str, Any]:
+    """The products with a device behind, the most devices first. A device whose check failed
+    or whose version cannot be read is not known to be up to date, so with none behind the
+    section says how many it could not compare, as Updates does."""
     rows = []
     for p in sorted((p for p in prods if p.behind), key=lambda p: (-len(p.behind), p.row["name"])):
         text = f"{len(p.behind)} of {len(p.devices)}"
@@ -75,26 +81,31 @@ def behind(prods: list[status.Product], now: dt.datetime) -> dict[str, Any]:
             text += f" · {pages.count(since, 'day')}"
         rows.append((p.row["name"], len(p.behind), text))
     shown, more = top(rows)
+    unsure = n.total() - n["current"] - n["behind"] - n["skipped"]  # as Updates counts them
     return fk.bars(
         "Devices behind",
         shown,
-        note="How many of each product's devices are behind its latest version, and how many days"
-        " ago that version was first read. How long a device has been behind is not recorded."
-        + more,
-        empty="No device is behind.",
+        note="How many of each product's devices are behind its latest version, and for how many"
+        " days that has been its latest version. How long a device has been behind is not"
+        " recorded." + more,
+        empty=(
+            f"No device is known to be behind: {unsure} of {n.total()} could not be compared."
+            if unsure
+            else "No device is behind."
+        ),
     )
 
 
-def first_read(prods: list[status.Product], now: dt.datetime) -> dict[str, Any]:
-    """How long ago each product's latest version was first read. That is no release date: the
+def unchanged(prods: list[status.Product], now: dt.datetime) -> dict[str, Any]:
+    """How long each product's latest version has been its latest. That is no release date: the
     first read of a product finds a version that was already out."""
     ages = [days(p.row["latest_since"], now) for p in prods]
     return fk.bars(
-        "Days since each latest version was first read",
+        "Days since each product's latest version changed",
         fk.bands(ages, EDGES, unit=(" day", " days")),
         note=f"Covers {sum(a is not None for a in ages)} of {pages.count(len(prods), 'product')}:"
-        " the ones with a latest version read. A version that was already out when its product"
-        " was first read is older than this says.",
+        " the ones with a latest version read. The first read of a product counts as a change,"
+        " so a version that was already out by then is older than this says.",
         empty="No latest version has been read yet.",
     )
 
@@ -102,15 +113,17 @@ def first_read(prods: list[status.Product], now: dt.datetime) -> dict[str, Any]:
 def failed(db: DB, now: dt.datetime) -> dict[str, Any]:
     """Checks that did not read a product's latest version. The ledger has a row for each
     product at each check, under its name, and rows for the other reads a check makes, which
-    name no product."""
+    are no vendor read whatever a product is called."""
     # shortcut: a product is known to the ledger by its name, so one that was renamed is
-    # counted from its new name on; give the ledger the product's number if that matters.
+    # counted from its new name on, and one that takes a removed product's name takes its
+    # checks too; give the ledger the product's number if that matters.
     since = (now - dt.timedelta(days=WINDOW)).strftime(runs.FORMAT)
     rows = db.all(
         "SELECT s.name, COUNT(*) n, COUNT(s.error) bad FROM run_sources s"
         " JOIN runs r ON r.id = s.run_id JOIN products p ON p.name = s.name"
-        " WHERE r.started >= ? GROUP BY s.name ORDER BY bad DESC, s.name",
-        since,
+        " WHERE r.started >= ? AND s.name NOT IN (?, ?, ?)"
+        " GROUP BY s.name ORDER BY bad DESC, s.name",
+        *(since, sweep.INSTALLED, sweep.FILES, notes.SOURCE),
     )
     bad = [(r["name"], r["bad"], f"{r['bad']} of {r['n']}") for r in rows if r["bad"]]
     shown, more = top(bad)
@@ -130,10 +143,12 @@ def failed(db: DB, now: dt.datetime) -> dict[str, Any]:
 
 def kept(db: DB, tz: str, now: dt.datetime) -> list[dict[str, Any]]:
     """The versions kept each week, and what each product's files take. Both are of the kept
-    files alone, read once so the two agree."""
+    files alone, read once so the two agree. A file is its product's under the name the product
+    has now, as on Files, and a removed product's under the name it was kept with."""
     versions = db.all(
-        "SELECT product, MIN(saved) first, SUM(size) bytes, COUNT(*) files FROM files"
-        " GROUP BY product, version"
+        "SELECT COALESCE(p.name, f.product) product, MIN(f.saved) first, SUM(f.size) bytes,"
+        " COUNT(*) files FROM files f LEFT JOIN products p ON p.id = f.product_id"
+        " GROUP BY 1, f.version"
     )
     sizes: collections.Counter[str] = collections.Counter()
     for v in versions:
@@ -163,22 +178,37 @@ def kept(db: DB, tz: str, now: dt.datetime) -> list[dict[str, Any]]:
     ]
 
 
-def build(db: DB, *, tz: str = "UTC", now: dt.datetime | None = None) -> list[dict[str, Any]]:
-    """Every section, the standing of the fleet first. ``now`` is for a test that must not
-    hang on the clock."""
+def build(
+    db: DB,
+    prods: list[status.Product] | None = None,
+    *,
+    tz: str = "UTC",
+    now: dt.datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Every section, the standing of the fleet first. ``prods`` is the fleet as a page has
+    already read it, and ``now`` is for a test that must not hang on the clock."""
     now = now or dt.datetime.now(dt.timezone.utc)
-    prods = status.products(db)
+    if prods is None:
+        prods = status.products(db)
+    n = collections.Counter(d.state for p in prods for d in p.devices)
     return [
-        fleet(prods),
-        behind(prods, now),
-        first_read(prods, now),
+        fleet(n),
+        behind(prods, n, now),
+        unchanged(prods, now),
         failed(db, now),
         *kept(db, tz, now),
     ]
 
 
-def mount(app: Any, templates: Any, db: DB, tz: str, context: Any) -> None:
-    """The Reports page and the phone's route. ``status.products`` reads through the database
-    like every page, each read at a moment of its own, so ``build`` is not given fieldkit's one
-    read transaction."""
-    fk.mount(app, templates, build=lambda: build(db, tz=tz), context=context)
+def mount(app: Any, templates: Any, db: DB, tz: str, page: Any) -> None:
+    """The phone's route, and the Reports page drawn by the app's own ``page`` from the one
+    reading of the fleet its tabs are counted from, so a tile and a tab cannot disagree.
+    ``status.products`` reads through the database like every page, each read at a moment of
+    its own, so ``build`` is not given fieldkit's one read transaction."""
+    fk.mount(app, templates, build=lambda: build(db, tz=tz), page=False)
+
+    @app.get("/reports", response_class=HTMLResponse)
+    def reports_page(request: Request):
+        prods = status.products(db)
+        shown = {"title": "Reports", "sections": build(db, prods, tz=tz), "all_products": prods}
+        return page(request, "fieldkit_reports.html", "reports", **shown)

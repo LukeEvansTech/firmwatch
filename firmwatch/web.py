@@ -281,7 +281,7 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
         return RedirectResponse(f"/files#p{row['product_id'] or ''}", status_code=303)
 
     pages.errors(app, tpl, version=s.common.version)
-    reports.mount(app, tpl, db, s.common.timezone, lambda request: chrome("reports"))
+    reports.mount(app, tpl, db, s.common.timezone, page)
     pages.runs_page(
         app,
         tpl,

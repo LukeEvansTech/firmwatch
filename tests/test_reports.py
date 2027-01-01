@@ -12,7 +12,7 @@ import os
 
 from fastapi.testclient import TestClient
 from firmwatch import db as store
-from firmwatch import reports
+from firmwatch import reports, status
 from firmwatch.web import create_app
 from test_app import BASE, env, product  # noqa: F401  # pylint: disable=unused-import
 from test_phone import FIXTURES, PATTERN, QUERY
@@ -143,7 +143,18 @@ def test_a_fleet_with_nothing_behind_says_none_in_no_colour(env):  # noqa: F811
         {"label": "Skipped", "value": "0", "note": "of 1 device"},
         {"label": "Unknown", "value": "0", "note": "of 1 device"},
     ]
-    assert section(db, "Devices behind")["rows"] == []
+    one = section(db, "Devices behind")
+    assert one["rows"] == [] and one["empty"] == "No device is behind."
+
+
+def test_no_device_behind_is_not_said_of_one_whose_check_failed(env):  # noqa: F811
+    _, db, _ = env
+    store.add(db, product(name="Switch S24", url="https://vendor.example/s", **PATTERN))
+    # a newer version was read before the vendor stopped answering: Check failed, not Behind
+    db.run("UPDATE products SET installed = '7.1.0', latest = '7.2.0', error = 'HTTP 503'")
+    one = section(db, "Devices behind")
+    assert one["rows"] == []
+    assert one["empty"] == "No device is known to be behind: 1 of 1 could not be compared."
 
 
 def test_devices_behind_are_counted_for_each_product_the_most_first(env):  # noqa: F811
@@ -165,8 +176,8 @@ def test_a_ranked_section_stops_at_ten_products_and_says_so(env):  # noqa: F811
     assert one["note"].endswith("is not recorded. The first 10 of 12 products are shown.")
 
 
-def test_the_days_since_a_version_was_first_read_are_counted_in_bands(env):  # noqa: F811
-    one = section(seeded(env)[1], "Days since each latest version was first read")
+def test_the_days_since_a_latest_version_changed_are_counted_in_bands(env):  # noqa: F811
+    one = section(seeded(env)[1], "Days since each product's latest version changed")
     assert [(r["label"], r["value"]) for r in one["rows"]] == [
         ("Under 7 days", 1),
         ("7 to 14 days", 1),
@@ -188,6 +199,19 @@ def test_failed_reads_are_of_products_alone_in_the_last_thirty_days(env):  # noq
         ("Router R5", 1, "1 of 3"),
     ]
     assert "2 of 4 products checked were read every time." in one["note"]
+
+
+def test_a_check_s_other_reads_are_no_vendor_read_whatever_a_product_is_called(env):  # noqa: F811
+    _, db, _ = env
+    for name in ("Files", "Switch S24"):
+        store.add(db, product(name=name, url="https://vendor.example/s", **PATTERN))
+    run_id = db.run("INSERT INTO runs (started, status) VALUES ('2026-03-17 06:00:00', 'partial')")
+    for name in ("Files", "Switch S24"):  # the first is the check's fetch of the files
+        db.run(
+            "INSERT INTO run_sources (run_id, name, error) VALUES (?, ?, 'HTTP 503')", run_id, name
+        )
+    one = section(db, "Vendor reads that failed")
+    assert [(r["label"], r["text"]) for r in one["rows"]] == [("Switch S24", "1 of 1")]
 
 
 def test_a_month_of_good_reads_says_so(env):  # noqa: F811
@@ -224,6 +248,19 @@ def test_storage_is_summed_for_each_product_the_largest_first(env):  # noqa: F81
     assert one["note"] == "7 files of 6 versions, 2.0 GB in all."
 
 
+def test_a_renamed_product_s_files_are_one_product_s(env):  # noqa: F811
+    _, db = seeded(env)
+    db.run("UPDATE products SET name = 'Router R5 Pro' WHERE name = 'Router R5'")
+    db.run(
+        "INSERT INTO files (product_id, product, version, name, size, sha256, origin, saved)"
+        " VALUES (?, 'Router R5 Pro', '5.6.1', 'notes.pdf', ?, '', 'upload', ?)",
+        *(pid(db, "Router R5 Pro"), MB, "2026-03-17 08:00:00"),
+    )
+    one = section(db, "Storage for each product")
+    assert (one["rows"][1]["label"], one["rows"][1]["text"]) == ("Router R5 Pro", "6.0 MB")
+    assert one["note"] == "8 files of 6 versions, 2.0 GB in all."  # no version counted twice
+
+
 def test_an_empty_database_says_so_in_every_section(env):  # noqa: F811
     s, db, _ = env
     sections = reports.build(db, now=NOW)
@@ -240,8 +277,11 @@ def test_the_page_has_its_tab_and_the_phone_is_sent_the_same_sections(
     s, db = seeded(env)
     monkeypatch.setattr(reports, "build", functools.partial(reports.build, now=NOW))
     client = TestClient(create_app(s, db), base_url=BASE)
+    calls, read = [], status.products
+    monkeypatch.setattr(status, "products", lambda d: calls.append(d) or read(d))
     page = client.get("/reports")
     assert page.status_code == 200
+    assert calls == [db]  # one reading of the fleet for the tiles and the tabs' counts
     assert page.text.index('href="/files"') < page.text.index('href="/reports"')
     assert page.text.index('href="/reports"') < page.text.index('href="/runs"')
     marked = page.text[page.text.index('aria-current="page"') - 80 :][:200]
