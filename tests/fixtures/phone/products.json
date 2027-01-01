@@ -14,7 +14,7 @@
       "error": null,
       "devices_error": null,
       "url": "https://vendor.example/board-x-bmc",
-      "logo": "/logos/11cd82a7ad6b5fc34db2a2decbd02afbe73fa8746a4ce09a0679997261681c64",
+      "logo": "/logos/9d0fb89da31e96091d2451ce362a9cd4ee5a7b067178ac3bcdd30eecc05249fb",
       "kind": "server",
       "devices": [
         {
@@ -35,7 +35,7 @@
           "name": "node-b",
           "host": "node-b",
           "part": "",
-          "logo": "/logos/dfa7dc232362da68f9bc1f0b1da09dec2fa998080fb09fedc540bd1f06889b51",
+          "logo": "/logos/910cdeb8a34618a6ab94b2e6d6fbc4e9e9d40118a3e6505404dc4f2882f77391",
           "installed": "1.3.9",
           "state": "behind",
           "state_label": "Behind",
@@ -144,7 +144,7 @@
           "name": "node-b sda",
           "host": "node-b",
           "part": "sda",
-          "logo": "/logos/dfa7dc232362da68f9bc1f0b1da09dec2fa998080fb09fedc540bd1f06889b51",
+          "logo": "/logos/910cdeb8a34618a6ab94b2e6d6fbc4e9e9d40118a3e6505404dc4f2882f77391",
           "installed": "9.0.3",
           "state": "current",
           "state_label": "Up to date",
@@ -239,7 +239,7 @@
       "error": null,
       "devices_error": null,
       "url": "https://vendor.example/switch-s24",
-      "logo": "/logos/11cd82a7ad6b5fc34db2a2decbd02afbe73fa8746a4ce09a0679997261681c64",
+      "logo": "/logos/9d0fb89da31e96091d2451ce362a9cd4ee5a7b067178ac3bcdd30eecc05249fb",
       "kind": "network",
       "devices": [
         {

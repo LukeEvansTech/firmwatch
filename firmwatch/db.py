@@ -228,7 +228,8 @@ CREATE TABLE IF NOT EXISTS notes (
 );
 -- A maker's or a host's logo. Data, not code: which makers are here says what hardware is owned.
 CREATE TABLE IF NOT EXISTS logos (
-    name TEXT PRIMARY KEY COLLATE NOCASE,
+    key TEXT PRIMARY KEY,  -- the name in lower case, which a maker or a host is looked up by
+    name TEXT NOT NULL,
     sha256 TEXT NOT NULL,
     png BLOB NOT NULL
 );
@@ -305,8 +306,9 @@ def check(p: dict) -> None:
         raise Refused("Component is BIOS, BMC or nothing.")
     if p.get("kind", "") not in KINDS:
         raise Refused("Choose a kind from the list.")
-    if len(p.get("maker", "")) > 120:
-        raise Refused("A maker is at most 120 characters.")
+    maker = p.get("maker", "")
+    if len(maker) > 120 or maker != maker.strip():
+        raise Refused("A maker is at most 120 characters, with no space around it.")
     if p["url"]:
         u = _split(p["url"])
         if u.scheme not in ("http", "https") or not u.hostname:

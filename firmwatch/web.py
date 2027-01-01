@@ -207,7 +207,7 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
             kind=kind,
             kinds=store.kinds(rows),
             logos=logos.addresses(db),
-            kept_logos=db.all("SELECT name, sha256 FROM logos ORDER BY name"),
+            kept_logos=db.all("SELECT name, sha256 FROM logos ORDER BY key"),
             readers=store.READERS,
             form=store.FORM,
             opened=request.query_params.get("open", ""),  # the product a form just went back to

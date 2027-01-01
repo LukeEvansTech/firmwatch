@@ -13,7 +13,7 @@
 {% block main %}
 {{ fkp.page_head("Products", level=1) }}
 {% if rows %}{{ fkp.finder("watched", placeholder="Product") }}{% endif %}
-{% if kinds %}
+{% if kinds or kind %}
 <nav class="chips" aria-label="Kind of device">
   <a class="chip kind" href="/products"{% if not kind %} aria-current="true"{% endif %}>All <span class="num">{{ total }}</span></a>
   {% for k in kinds %}

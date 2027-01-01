@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import struct
+import zlib
 from collections.abc import Callable
 
 from fastapi import FastAPI, HTTPException, Request
@@ -19,9 +20,26 @@ SIDE = 1024
 
 def addresses(db: DB) -> dict[str, str]:
     """The address of each logo by its maker or host, in lower case."""
-    return {
-        r["name"].lower(): f"/logos/{r['sha256']}" for r in db.all("SELECT name, sha256 FROM logos")
-    }
+    return {r["key"]: f"/logos/{r['sha256']}" for r in db.all("SELECT key, sha256 FROM logos")}
+
+
+def _square_png(data: bytes) -> bool:
+    """Whether the file is a whole PNG, each part with its right checksum, and square."""
+    if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR" or len(data) < 33:
+        return False
+    at, kinds = 8, []
+    while at + 12 <= len(data):
+        (size,) = struct.unpack(">I", data[at : at + 4])
+        end = at + 12 + size
+        if end > len(data):
+            return False
+        if data[end - 4 : end] != struct.pack(">I", zlib.crc32(data[at + 4 : end - 4])):
+            return False
+        kinds.append(data[at + 4 : at + 8])
+        at = end
+    width, height = struct.unpack(">II", data[16:24])
+    whole = at == len(data) and b"IDAT" in kinds and kinds[-1] == b"IEND"
+    return whole and width == height and 0 < width <= SIDE
 
 
 def save(db: DB, name: str, png: bytes, replaces: str) -> None:
@@ -31,22 +49,20 @@ def save(db: DB, name: str, png: bytes, replaces: str) -> None:
     if len(png) > BYTES:
         raise Refused("The logo is larger than 256 KB.")
     # PNG only: an SVG can carry a script.
-    if png[:8] != b"\x89PNG\r\n\x1a\n" or png[12:16] != b"IHDR" or len(png) < 33:
-        raise Refused("The logo must be a PNG picture.")
-    width, height = struct.unpack(">II", png[16:24])
-    if not (width == height and 0 < width <= SIDE):
-        raise Refused("The logo must be square, at most 1024 pixels wide.")
+    if not _square_png(png):
+        raise Refused("The logo must be a whole, square PNG, at most 1024 pixels wide.")
     sha = hashlib.sha256(png).hexdigest()
     with db.tx() as c:
         if replaces:
             done = c.execute(
-                "UPDATE logos SET sha256 = ?, png = ? WHERE name = ? AND sha256 = ?",
-                (sha, png, name, replaces),
+                "UPDATE logos SET sha256 = ?, png = ? WHERE key = ? AND sha256 = ?",
+                (sha, png, name.lower(), replaces),
             )
         else:
             done = c.execute(
-                "INSERT INTO logos (name, sha256, png) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
-                (name, sha, png),
+                "INSERT INTO logos (key, name, sha256, png) VALUES (?, ?, ?, ?)"
+                " ON CONFLICT DO NOTHING",
+                (name.lower(), name, sha, png),
             )
     if done.rowcount != 1:
         raise Stale()

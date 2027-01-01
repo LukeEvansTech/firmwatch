@@ -1,6 +1,7 @@
 """Makers' and hosts' logos, and the kinds the product lists are filtered by. All invented."""
 
 import struct
+import zlib
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,17 +11,17 @@ from firmwatch.web import create_app
 from test_app import BASE, env, product  # noqa: F401  # pylint: disable=unused-import
 
 
+def chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
 def png(side=64, tail=b"", height=None):
-    size = struct.pack(">II", side, side if height is None else height)
-    return (
-        b"\x89PNG\r\n\x1a\n"
-        + struct.pack(">I", 13)
-        + b"IHDR"
-        + size
-        + b"\x08\x06\0\0\0"
-        + tail
-        + b"\0" * 8
-    )
+    """A real black picture; ``tail`` is a comment in it, so two differ."""
+    height = side if height is None else height
+    rows = zlib.compress((b"\0" + b"\0" * side) * height)
+    head = struct.pack(">IIBBBBB", side, height, 8, 0, 0, 0, 0)
+    parts = (b"IHDR", head), (b"tEXt", b"Comment\0" + tail), (b"IDAT", rows), (b"IEND", b"")
+    return b"\x89PNG\r\n\x1a\n" + b"".join(chunk(*p) for p in parts)
 
 
 def client(s, db):
@@ -85,6 +86,9 @@ def test_a_logo_is_replaced_only_when_it_is_the_one_shown(env):  # noqa: F811
         ("Acme ", png()),
         ("Acme", b"<svg onload=alert(1)>"),
         ("Acme", png()[:20]),
+        ("Acme", png()[:33]),  # the first part alone
+        ("Acme", png()[:-12]),  # cut short
+        ("Acme", png(tail=b"a").replace(b"Comment\0a", b"Comment\0b")),  # damaged
         ("Acme", png(height=32)),
         ("Acme", png(0)),
         ("Acme", png(2048)),
@@ -95,6 +99,13 @@ def test_a_bad_logo_is_refused(env, name, picture):  # noqa: F811
     s, db, _ = env
     assert send(client(s, db), name, picture).status_code == 400
     assert not logos.addresses(db)
+
+
+def test_two_logos_cannot_share_a_name_that_differs_in_case(env):  # noqa: F811
+    s, db, _ = env
+    c = client(s, db)
+    assert send(c, "Élan", png()).status_code == 303
+    assert send(c, "élan", png(tail=b"b")).status_code == 409
 
 
 def test_a_logo_from_another_site_is_refused(env):  # noqa: F811
@@ -120,3 +131,15 @@ def test_products_are_filtered_by_kind(env):  # noqa: F811
 def test_a_kind_off_the_list_is_refused(env):  # noqa: F811
     with pytest.raises(store.Refused):
         store.add(env[1], product(name="Box", reader="none", kind="boat"))
+
+
+def test_a_maker_with_a_space_around_it_is_refused(env):  # noqa: F811
+    with pytest.raises(store.Refused):
+        store.add(env[1], product(name="Box", reader="none", maker="Acme "))
+
+
+def test_a_filter_nothing_matches_can_be_cleared(env):  # noqa: F811
+    s, db, _ = env
+    store.add(db, product(name="Box", reader="none"))
+    page = client(s, db).get("/products?kind=drive").text
+    assert '<a class="chip kind" href="/products">All' in page
