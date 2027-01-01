@@ -8,7 +8,8 @@ holds what the code does not say.
   installed version, alerts, downloads, then release notes). Release notes in `notes.py`
   (the self-hosted model through fieldkit's `llm` and `llm_cache`; a change is kept only when its quote is in the vendor's texts). Vendor page readers: `sources.py`. Version comparison:
   `versions.py`. Installed versions from Prometheus: `installed.py` (also the latest version, from a `latest` label, for the `prometheus` reader). Where a device stands:
-  `status.py`, the one place pages, alerts and metrics read it from; a skipped release
+  `status.py`, the one place pages, alerts and metrics read it from (the Reports page's figures,
+  `reports.py`, too: it says nothing the data does not hold, so no release date, no time behind and no history of versions); a skipped release
   (`skips`, one device and one version, with a reason) counts as neither behind nor current. A version set by hand
   (`corrections`) replaces a device's reading only while the source still reads the value it was
   set against, so a lagging source (vSphere after a live flash) cannot hide a later change. Products, their form
@@ -44,7 +45,8 @@ holds what the code does not say.
   product.
 - **The phone's own routes are in `web.py`** (`web.phone`): short routes over the pages' own writes do not make a module.
 - **`tests/fixtures/phone` is the phone app's source for its fixtures.** A change to the phone's
-  JSON is made here first (`FIXTURES=write python -m pytest tests/test_phone.py`), then copied
+  JSON is made here first (`FIXTURES=write python -m pytest tests/test_phone.py tests/test_reports.py`,
+  then Prettier on `reports.json`), then copied
   to the phone app.
 
 - **Logos are data, not code** (`logos.py`): a maker's or a host's square PNG, added on

@@ -45,10 +45,14 @@ release is announced, and new releases with no installed version to compare abov
 device with a reason, until a newer one comes; one row per device, by host; a version can be set
 by hand while a source lags behind a flash), **Devices** (every device against
 its product's latest), **Products** (one form per product, filtered by kind, and the logos of makers and hosts), **Files** (every version kept, with uploads, and each version's release notes: what it changes, summarised
-by the self-hosted model from the vendor page, the product's release notes page if it has one, and the documents in the file, each change shown with the words it came from), **Runs**.
+by the self-hosted model from the vendor page, the product's release notes page if it has one, and the documents in the file, each change shown with the words it came from), **Reports** (figures: where every device stands,
+the products with devices behind, how long since each product's latest version changed, the vendor
+reads that failed in the last 30 days, the versions kept each week and the storage each product's files
+take), **Runs**.
 
 The iPhone app reads the same standing as JSON under `/api/v1` (`updates`, `products`, `products/{id}/files`
-for a product's release notes and kept files, `status`, `runs`). It can do what the Updates
+for a product's release notes and kept files, `status`, `runs`, and `reports`, the Reports page's
+figures). It can do what the Updates
 page can (skip a version on one device with a reason, set a device to the latest version by hand,
 and undo either), start a check, change a product with
 the Products page's form (`products/{id}/form`), and add or remove itself for alerts
