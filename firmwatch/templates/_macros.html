@@ -23,5 +23,5 @@
 <span class="tile">{% if logo %}<img src="{{ logo }}" alt="" />{% else %}{{ glyph(kind) }}{% endif %}</span>
 {%- endmacro %}
 {% macro host(d) -%}
-{% if d.logo %}<span class="named small-tile"><span class="tile"><img src="{{ d.logo }}" alt="" /></span><span>{{ d.host }}</span></span>{% else %}{{ d.host or "Typed" }}{% endif %}
+{% if d.logo %}<span class="named">{{ tile(d.logo, "") }}<span>{{ d.host }}</span></span>{% else %}{{ d.host or "Typed" }}{% endif %}
 {%- endmacro %}
