@@ -4,13 +4,13 @@ database. Its address is its content's hash, so a replaced logo has a new one.""
 from __future__ import annotations
 
 import hashlib
-import struct
-import zlib
+import io
 from collections.abc import Callable
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 from fieldkit.db import DB
+from PIL import Image
 
 from .db import Refused, Stale
 
@@ -24,30 +24,15 @@ def addresses(db: DB) -> dict[str, str]:
 
 
 def _square_png(data: bytes) -> bool:
-    """Whether the file is a whole, square PNG: every part's checksum right and every pixel there."""
-    if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR" or len(data) < 33:
+    """Whether the file is a square PNG that can be drawn."""
+    try:
+        with Image.open(io.BytesIO(data), formats=["PNG"]) as picture:
+            if picture.width != picture.height or picture.width > SIDE:
+                return False  # before a pixel is read
+            picture.load()
+    except (OSError, SyntaxError, ValueError):  # what Pillow raises for a damaged file
         return False
-    at, kind, pixels = 8, b"", b""
-    while at + 12 <= len(data):
-        end = at + 12 + int.from_bytes(data[at : at + 4], "big")
-        if end > len(data):
-            return False
-        kind, body = data[at + 4 : at + 8], data[at + 8 : end - 4]
-        if data[end - 4 : end] != struct.pack(">I", zlib.crc32(kind + body)):
-            return False
-        pixels += body if kind == b"IDAT" else b""
-        at = end
-    width, height, depth, colour, *_, interlaced = struct.unpack(">IIBBBBB", data[16:29])
-    samples = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(colour, 0)  # in a pixel, by PNG's colour type
-    if at != len(data) or kind != b"IEND" or interlaced or not samples or depth > 16:
-        return False
-    if width != height or not 0 < width <= SIDE:
-        return False
-    size = height * (1 + (width * samples * depth + 7) // 8)
-    try:  # one byte more than it should hold is enough to refuse it
-        return len(zlib.decompressobj().decompress(pixels, size + 1)) == size
-    except zlib.error:
-        return False
+    return True
 
 
 def save(db: DB, name: str, png: bytes, replaces: str) -> None:
@@ -58,9 +43,7 @@ def save(db: DB, name: str, png: bytes, replaces: str) -> None:
         raise Refused("The logo is larger than 256 KB.")
     # PNG only: an SVG can carry a script.
     if not _square_png(png):
-        raise Refused(
-            "The logo must be a whole, square PNG, at most 1024 pixels wide and not interlaced."
-        )
+        raise Refused("The logo must be a whole, square PNG, at most 1024 pixels wide.")
     sha = hashlib.sha256(png).hexdigest()
     with db.tx() as c:
         if replaces:

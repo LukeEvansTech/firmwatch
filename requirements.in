@@ -4,3 +4,4 @@ jinja2
 python-multipart
 fieldkit[web,push] @ git+https://github.com/LukeEvansTech/fieldkit@v0.119.2
 pypdf
+pillow

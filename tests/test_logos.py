@@ -25,6 +25,7 @@ def png(side=64, tail=b"", height=None):
 
 
 PIXELS = zlib.compress((b"\0" + b"\0" * 64) * 64)
+FILTER = zlib.compress((b"\x09" + b"\0" * 64) * 64)  # a row filter PNG does not have
 
 
 def client(s, db):
@@ -90,9 +91,10 @@ def test_a_logo_is_replaced_only_when_it_is_the_one_shown(env):  # noqa: F811
         ("Acme", b"<svg onload=alert(1)>"),
         ("Acme", png()[:20]),
         ("Acme", png()[:33]),  # the first part alone
-        ("Acme", png()[:-12]),  # cut short
+        ("Acme", png()[:-30]),  # cut short
         ("Acme", png().replace(chunk(b"IDAT", PIXELS), chunk(b"IDAT", b""))),  # no pixels
         ("Acme", png().replace(chunk(b"IDAT", PIXELS), chunk(b"IDAT", b"junk"))),
+        ("Acme", png().replace(chunk(b"IDAT", PIXELS), chunk(b"IDAT", FILTER))),
         ("Acme", png(tail=b"a").replace(b"Comment\0a", b"Comment\0b")),  # damaged
         ("Acme", png(height=32)),
         ("Acme", png(0)),
