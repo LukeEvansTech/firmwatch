@@ -332,9 +332,18 @@ def add(db: DB, p: dict) -> int:
         raise Refused("A product with that name already exists.") from e
 
 
+def product_row(db: DB, product_id: int) -> sqlite3.Row | None:
+    """A number outside SQLite's range cannot identify a product."""
+    if not 0 < product_id < 2**63:
+        return None
+    return db.one("SELECT * FROM products WHERE id = ?", product_id)
+
+
 def change(db: DB, product_id: int, rev: int, sent: dict, instance: str | None = None) -> None:
     """Write the fields that differ from what the form was drawn with, if ``rev`` still holds (and
     ``instance``, when given: a removed product's number can be given to a new one)."""
+    if not (0 < product_id < 2**63 and 0 < rev < 2**63):
+        raise Stale()
     with db.tx() as c:
         c.execute("BEGIN IMMEDIATE")  # read, compare and write as one step
         row = c.execute(
@@ -411,7 +420,7 @@ def remove(db: DB, product_id: int, rev: int, proof: str) -> None:
     with db.tx() as c:
         c.execute("BEGIN IMMEDIATE")
         current = _removal(c, product_id)
-        if not matches_fingerprint(c, proof, current["proof"]):
+        if rev != current["rev"] or not matches_fingerprint(c, proof, current["proof"]):
             raise Stale()
         gone = c.execute("DELETE FROM products WHERE id = ? AND rev = ?", (product_id, rev))
         if gone.rowcount != 1:
