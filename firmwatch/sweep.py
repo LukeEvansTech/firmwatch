@@ -16,7 +16,7 @@ import time
 import urllib.error
 from pathlib import Path
 
-from fieldkit import design, mail, net, notify, people, runs
+from fieldkit import design, health, mail, net, notify, people, runs
 from fieldkit.db import DB
 from fieldkit.llm import LLM
 from jinja2 import Environment, FileSystemLoader, select_autoescape
@@ -30,6 +30,8 @@ ENV = Environment(
     autoescape=select_autoescape(["html"]),
 )
 ITEMS = ("item", "items")  # what a run counts: versions and devices read
+# Whether each vendor can still be read: the alert, the Runs pages, the phone and the metrics.
+SOURCES = health.Watch(items=ITEMS)
 INSTALLED = "Installed versions"
 FILES = "Files"
 REASON = 200  # characters kept of why a read failed
@@ -89,7 +91,9 @@ def _run(db: DB, s: Settings, trigger: str, notify_on: bool) -> int:
         # Installed versions alone are not a check of the vendors, so this run failed.
         error = "no latest version could be read" if vendors and not any(vendors) else None
         told = c if notify_on else None
-        runs.finish(db, run_id, alerts=result, error=error, common=told, noun="check")
+        runs.finish(
+            db, run_id, alerts=result, error=error, common=told, noun="check", sources=SOURCES
+        )
     except Exception as e:  # pylint: disable=broad-exception-caught
         log.exception("check crashed")
         if notify_on:
@@ -118,6 +122,7 @@ def _latest(db: DB, s: Settings, run_id: int, p) -> bool:
             p["id"],
             p["rev"],
         )
+        health.fault(db, run_id, p["name"], e)
         runs.source(db, run_id, p["name"], error=why, seconds=time.monotonic() - started)
         return False
     db.run(

@@ -284,6 +284,7 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
         noun="check",  # the page's words: "Check now", "Last check", as on the app's own pages
         doing="Checking",
         context=lambda request: chrome("runs"),
+        sources=sweep.SOURCES,
     )
 
     def mailed(fields: dict[str, str]) -> tuple[status.Product, str]:
@@ -434,6 +435,7 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
         db=db,  # with the schedule, the fieldkit_* metrics every app shares
         schedule=s.schedule,
         tz=s.common.timezone,
+        sources=sweep.SOURCES,
     )
 
     if start_scheduler:
@@ -854,6 +856,7 @@ def phone(app: FastAPI, db: DB, s: Settings, start: Callable[[str], bool | str])
         noun="check",
         doing="Checking",
         common=s.common,  # a crash the phone app reports is told
+        sources=sweep.SOURCES,
     )
 
     writes = [Depends(guard.same_origin)]
