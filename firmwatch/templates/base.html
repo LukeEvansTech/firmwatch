@@ -12,7 +12,7 @@
   .small-tile .tile { width: 24px; height: 24px; }
   .named > span:last-child { min-width: 0; overflow-wrap: anywhere; }
   /* a table would squeeze such a name to a letter a line */
-  @media (min-width: 40rem) { td .named > span:last-child { overflow-wrap: break-word; } }
+  @media (width > 40rem) { td .named > span:last-child { overflow-wrap: break-word; } }
 </style>
 {% endblock %}
 {% block action %}
