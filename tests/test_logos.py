@@ -91,7 +91,9 @@ def test_a_logo_is_replaced_only_when_it_is_the_one_shown(env):  # noqa: F811
         ("Acme", b"<svg onload=alert(1)>"),
         ("Acme", png()[:20]),
         ("Acme", png()[:33]),  # the first part alone
+        ("Acme", png()[:-12]),  # without its end
         ("Acme", png()[:-30]),  # cut short
+        ("Acme", png(20000)),  # larger than Pillow opens
         ("Acme", png().replace(chunk(b"IDAT", PIXELS), chunk(b"IDAT", b""))),  # no pixels
         ("Acme", png().replace(chunk(b"IDAT", PIXELS), chunk(b"IDAT", b"junk"))),
         ("Acme", png().replace(chunk(b"IDAT", PIXELS), chunk(b"IDAT", FILTER))),
@@ -106,6 +108,15 @@ def test_a_bad_logo_is_refused(env, name, picture):  # noqa: F811
     s, db, _ = env
     assert send(client(s, db), name, picture).status_code == 400
     assert not logos.addresses(db)
+
+
+def test_one_product_reads_only_its_own_logos(env):  # noqa: F811
+    s, db, _ = env
+    for name in ("Acme", "Other"):
+        logos.save(db, name, png(), "")
+    assert list(logos.addresses(db, ["ACME", "fw-1", ""])) == ["acme"]
+    one = store.add(db, product(name="Box", reader="none", maker="Acme"))
+    assert client(s, db).get(f"/api/v1/products/{one}").json()["logo"]
 
 
 def test_two_logos_cannot_share_a_name_that_differs_in_case(env):  # noqa: F811

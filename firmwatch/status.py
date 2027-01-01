@@ -117,7 +117,6 @@ class Product:
 
 def product(db: DB, row, logos: dict[str, str] | None = None) -> Product:
     row = dict(row)
-    logos = pictures.addresses(db) if logos is None else logos
     if row["query"]:
         found = db.all(
             "SELECT device, installed FROM devices WHERE product_id = ? ORDER BY device", row["id"]
@@ -141,6 +140,8 @@ def product(db: DB, row, logos: dict[str, str] | None = None) -> Product:
             row["id"],
         )
     }
+    if logos is None:
+        logos = pictures.addresses(db, [row["maker"], *(n.split(" ", 1)[0] for n, _ in pairs)])
     found = []
     for n, v in pairs:
         c = fixed.get(n)

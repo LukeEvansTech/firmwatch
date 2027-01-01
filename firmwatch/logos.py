@@ -5,7 +5,8 @@ from __future__ import annotations
 
 import hashlib
 import io
-from collections.abc import Callable
+import json
+from collections.abc import Callable, Iterable
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
@@ -18,9 +19,16 @@ BYTES = 256 * 1024
 SIDE = 1024
 
 
-def addresses(db: DB) -> dict[str, str]:
-    """The address of each logo by its maker or host, in one case."""
-    return {r["key"]: f"/logos/{r['sha256']}" for r in db.all("SELECT key, sha256 FROM logos")}
+def addresses(db: DB, names: Iterable[str] | None = None) -> dict[str, str]:
+    """The address of each logo by its maker or host, in one case: all of them, or those named."""
+    if names is None:
+        rows = db.all("SELECT key, sha256 FROM logos")
+    else:
+        keys = json.dumps(sorted({n.casefold() for n in names}))
+        rows = db.all(
+            "SELECT key, sha256 FROM logos WHERE key IN (SELECT value FROM json_each(?))", keys
+        )
+    return {r["key"]: f"/logos/{r['sha256']}" for r in rows}
 
 
 def _square_png(data: bytes) -> bool:
@@ -29,8 +37,10 @@ def _square_png(data: bytes) -> bool:
         with Image.open(io.BytesIO(data), formats=["PNG"]) as picture:
             if picture.width != picture.height or picture.width > SIDE:
                 return False  # before a pixel is read
-            picture.load()
-    except (OSError, SyntaxError, ValueError):  # what Pillow raises for a damaged file
+            picture.verify()  # every part's checksum, to the last
+        with Image.open(io.BytesIO(data), formats=["PNG"]) as picture:
+            picture.load()  # the pixels; a verified picture has to be opened again
+    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
         return False
     return True
 
