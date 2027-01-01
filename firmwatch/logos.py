@@ -19,27 +19,35 @@ SIDE = 1024
 
 
 def addresses(db: DB) -> dict[str, str]:
-    """The address of each logo by its maker or host, in lower case."""
+    """The address of each logo by its maker or host, in one case."""
     return {r["key"]: f"/logos/{r['sha256']}" for r in db.all("SELECT key, sha256 FROM logos")}
 
 
 def _square_png(data: bytes) -> bool:
-    """Whether the file is a whole PNG, each part with its right checksum, and square."""
+    """Whether the file is a whole, square PNG: every part's checksum right and every pixel there."""
     if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR" or len(data) < 33:
         return False
-    at, kinds = 8, []
+    at, kind, pixels = 8, b"", b""
     while at + 12 <= len(data):
-        (size,) = struct.unpack(">I", data[at : at + 4])
-        end = at + 12 + size
+        end = at + 12 + int.from_bytes(data[at : at + 4], "big")
         if end > len(data):
             return False
-        if data[end - 4 : end] != struct.pack(">I", zlib.crc32(data[at + 4 : end - 4])):
+        kind, body = data[at + 4 : at + 8], data[at + 8 : end - 4]
+        if data[end - 4 : end] != struct.pack(">I", zlib.crc32(kind + body)):
             return False
-        kinds.append(data[at + 4 : at + 8])
+        pixels += body if kind == b"IDAT" else b""
         at = end
-    width, height = struct.unpack(">II", data[16:24])
-    whole = at == len(data) and b"IDAT" in kinds and kinds[-1] == b"IEND"
-    return whole and width == height and 0 < width <= SIDE
+    width, height, depth, colour, *_, interlaced = struct.unpack(">IIBBBBB", data[16:29])
+    samples = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(colour, 0)  # in a pixel, by PNG's colour type
+    if at != len(data) or kind != b"IEND" or interlaced or not samples or depth > 16:
+        return False
+    if width != height or not 0 < width <= SIDE:
+        return False
+    size = height * (1 + (width * samples * depth + 7) // 8)
+    try:  # one byte more than it should hold is enough to refuse it
+        return len(zlib.decompressobj().decompress(pixels, size + 1)) == size
+    except zlib.error:
+        return False
 
 
 def save(db: DB, name: str, png: bytes, replaces: str) -> None:
@@ -50,19 +58,21 @@ def save(db: DB, name: str, png: bytes, replaces: str) -> None:
         raise Refused("The logo is larger than 256 KB.")
     # PNG only: an SVG can carry a script.
     if not _square_png(png):
-        raise Refused("The logo must be a whole, square PNG, at most 1024 pixels wide.")
+        raise Refused(
+            "The logo must be a whole, square PNG, at most 1024 pixels wide and not interlaced."
+        )
     sha = hashlib.sha256(png).hexdigest()
     with db.tx() as c:
         if replaces:
             done = c.execute(
                 "UPDATE logos SET sha256 = ?, png = ? WHERE key = ? AND sha256 = ?",
-                (sha, png, name.lower(), replaces),
+                (sha, png, name.casefold(), replaces),
             )
         else:
             done = c.execute(
                 "INSERT INTO logos (key, name, sha256, png) VALUES (?, ?, ?, ?)"
                 " ON CONFLICT DO NOTHING",
-                (name.lower(), name, sha, png),
+                (name.casefold(), name, sha, png),
             )
     if done.rowcount != 1:
         raise Stale()

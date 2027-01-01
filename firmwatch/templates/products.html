@@ -28,7 +28,7 @@
 {# the anchor a saved product returns to #}
 <li id="p{{ p['id'] }}" data-q="{{ p['name'] }} {{ p['maker'] }} {{ readers[p['reader']] }}">
 {# How it is read is a phrase, not a word: .row puts the badge under the name on a phone. #}
-{% set name %}<span class="row"><span class="named">{{ tile(logos.get(p["maker"].lower()), p["kind"]) }}<span>{{ p["name"] }}</span></span>{{ fkp.badge(readers[p["reader"]]) }}</span>{% endset %}
+{% set name %}<span class="row"><span class="named">{{ tile(logos.get(p["maker"].casefold()), p["kind"]) }}<span>{{ p["name"] }}</span></span>{{ fkp.badge(readers[p["reader"]]) }}</span>{% endset %}
 {% call fkp.fold(name, open=(opened == p["id"] | string)) %}
   <form class="pad" method="post" action="/products/{{ p['id'] }}">
     <input type="hidden" name="rev" value="{{ p['rev'] }}" />

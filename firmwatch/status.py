@@ -153,9 +153,9 @@ def product(db: DB, row, logos: dict[str, str] | None = None) -> Product:
         if s == "behind" and n in skips:
             d.state, d.skip = "skipped", skips[n]["reason"]
             d.skip_instance = skips[n]["instance"]
-        d.logo = logos.get(d.host.lower(), "")
+        d.logo = logos.get(d.host.casefold(), "")
         found.append(d)
-    return Product(row, found, logos.get(row["maker"].lower(), ""))
+    return Product(row, found, logos.get(row["maker"].casefold(), ""))
 
 
 def _device(row, installed: str, stale: bool) -> str:

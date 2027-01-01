@@ -24,6 +24,9 @@ def png(side=64, tail=b"", height=None):
     return b"\x89PNG\r\n\x1a\n" + b"".join(chunk(*p) for p in parts)
 
 
+PIXELS = zlib.compress((b"\0" + b"\0" * 64) * 64)
+
+
 def client(s, db):
     return TestClient(create_app(s, db), base_url=BASE, follow_redirects=False)
 
@@ -88,6 +91,8 @@ def test_a_logo_is_replaced_only_when_it_is_the_one_shown(env):  # noqa: F811
         ("Acme", png()[:20]),
         ("Acme", png()[:33]),  # the first part alone
         ("Acme", png()[:-12]),  # cut short
+        ("Acme", png().replace(chunk(b"IDAT", PIXELS), chunk(b"IDAT", b""))),  # no pixels
+        ("Acme", png().replace(chunk(b"IDAT", PIXELS), chunk(b"IDAT", b"junk"))),
         ("Acme", png(tail=b"a").replace(b"Comment\0a", b"Comment\0b")),  # damaged
         ("Acme", png(height=32)),
         ("Acme", png(0)),
@@ -106,6 +111,10 @@ def test_two_logos_cannot_share_a_name_that_differs_in_case(env):  # noqa: F811
     c = client(s, db)
     assert send(c, "Élan", png()).status_code == 303
     assert send(c, "élan", png(tail=b"b")).status_code == 409
+    one = store.add(db, product(name="Box", reader="none", maker="STRASSE"))
+    assert send(c, "Straße", png()).status_code == 303
+    found = status.by_id(db, one)
+    assert found and found.logo
 
 
 def test_a_logo_from_another_site_is_refused(env):  # noqa: F811

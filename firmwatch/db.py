@@ -228,7 +228,7 @@ CREATE TABLE IF NOT EXISTS notes (
 );
 -- A maker's or a host's logo. Data, not code: which makers are here says what hardware is owned.
 CREATE TABLE IF NOT EXISTS logos (
-    key TEXT PRIMARY KEY,  -- the name in lower case, which a maker or a host is looked up by
+    key TEXT PRIMARY KEY,  -- the name case-folded, which a maker or a host is looked up by
     name TEXT NOT NULL,
     sha256 TEXT NOT NULL,
     png BLOB NOT NULL

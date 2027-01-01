@@ -10,7 +10,7 @@
   .tile svg, .chip svg { width: 20px; height: 20px; flex: none; }
   .named, .chip.kind { display: inline-flex; align-items: center; gap: var(--space-xs); }
   .small-tile .tile { width: 24px; height: 24px; }
-  .small-tile { white-space: nowrap; }
+  .named > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 </style>
 {% endblock %}
 {% block action %}
