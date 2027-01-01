@@ -47,6 +47,10 @@ holds what the code does not say.
   JSON is made here first (`FIXTURES=write python -m pytest tests/test_phone.py`), then copied
   to the phone app.
 
+- **Logos are data, not code** (`logos.py`): a maker's or a host's square PNG, added on
+  the Products page. Never commit one: which makers are here says what hardware is owned. Only PNG is
+  taken, as an SVG can carry a script. A logo's address is its content's hash, so it is cached for good.
+
 ## Review rules
 
 - **This app watches and keeps files; it never updates.** It reads version numbers from vendor

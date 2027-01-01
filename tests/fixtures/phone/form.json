@@ -154,6 +154,49 @@
           "choices": []
         },
         {
+          "name": "maker",
+          "kind": "text",
+          "label": "Maker",
+          "help": "Whose logo the product carries. Logos are added at the foot of the Products page.",
+          "value": "",
+          "required": false,
+          "choices": []
+        },
+        {
+          "name": "kind",
+          "kind": "choice",
+          "label": "Kind",
+          "help": "Filters the list, and is the icon of a maker with no logo.",
+          "value": "network",
+          "required": false,
+          "choices": [
+            {
+              "value": "server",
+              "label": "Servers"
+            },
+            {
+              "value": "drive",
+              "label": "Drives"
+            },
+            {
+              "value": "network",
+              "label": "Network"
+            },
+            {
+              "value": "power",
+              "label": "Power"
+            },
+            {
+              "value": "printer",
+              "label": "Printers"
+            },
+            {
+              "value": "home",
+              "label": "Home"
+            }
+          ]
+        },
+        {
           "name": "query",
           "kind": "long",
           "label": "Installed versions query",

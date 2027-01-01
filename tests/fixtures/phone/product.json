@@ -12,5 +12,7 @@
   "error": null,
   "devices_error": null,
   "url": "https://vendor.example/router-r5",
+  "logo": null,
+  "kind": "network",
   "devices": []
 }

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import source, title %}
+{% from "_macros.html" import host, source, tile, title %}
 {% block title %}Updates{% endblock %}
 {% block main %}
 {{ fkp.page_head("Updates", level=1) }}
@@ -14,7 +14,7 @@
       <tbody>
         {% for p in new %}
         <tr>
-          <td>{{ title(p.row) }} {{ fkp.badge("New", "ok") }}</td>
+          <td><span class="named">{{ tile(p.logo, p.row["kind"]) }}<span>{{ title(p.row) }} {{ fkp.badge("New", "ok") }}</span></span></td>
           <td class="num" data-label="Latest">{{ p.row["latest"] }}</td>
           <td class="num" data-label="First seen">{{ (p.row["latest_since"] or "")[:10] }}</td>
           <td data-label="Why not compared">{{ fkp.badge(*states[p.state]) }}</td>
@@ -42,8 +42,8 @@
       <tbody>
         {% for p in behind %}{% for d in p.behind %}
         <tr data-q="{{ [p.row['name'], d.host or 'Typed', d.part, d.installed, p.row['latest'], 'New' if p.new] | select | join(' ') }}">
-          <td>{{ title(p.row) }}{% if p.new %} {{ fkp.badge("New", "ok") }}{% endif %}</td>
-          <td data-label="Host">{{ d.host or "Typed" }}</td>
+          <td><span class="named">{{ tile(p.logo, p.row["kind"]) }}<span>{{ title(p.row) }}{% if p.new %} {{ fkp.badge("New", "ok") }}{% endif %}</span></span></td>
+          <td data-label="Host">{{ host(d) }}</td>
           <td data-label="Drive or part">{{ d.part }}</td>
           <td class="num" data-label="Installed">{{ d.installed }}</td>
           <td class="num" data-label="Latest">{{ p.row["latest"] }}</td>
@@ -100,8 +100,8 @@
       <tbody>
         {% for p, d in skipped %}
         <tr data-q="{{ [p.row['name'], d.host or 'Typed', d.part, d.installed, p.row['latest'], d.skip] | select | join(' ') }}">
-          <td>{{ title(p.row) }}</td>
-          <td data-label="Host">{{ d.host or "Typed" }}</td>
+          <td><span class="named">{{ tile(p.logo, p.row["kind"]) }}<span>{{ title(p.row) }}</span></span></td>
+          <td data-label="Host">{{ host(d) }}</td>
           <td data-label="Drive or part">{{ d.part }}</td>
           <td class="num" data-label="Installed">{{ d.installed }}</td>
           <td class="num" data-label="Skipped">{{ p.row["latest"] }}</td>
@@ -136,8 +136,8 @@
       <tbody>
         {% for p, d in by_hand %}
         <tr data-q="{{ [p.row['name'], d.host, d.part, d.reads, d.installed, d.by_hand] | select | join(' ') }}">
-          <td>{{ title(p.row) }}</td>
-          <td data-label="Host">{{ d.host }}</td>
+          <td><span class="named">{{ tile(p.logo, p.row["kind"]) }}<span>{{ title(p.row) }}</span></span></td>
+          <td data-label="Host">{{ host(d) }}</td>
           <td data-label="Drive or part">{{ d.part }}</td>
           <td class="num" data-label="Source reads">{{ d.reads }}</td>
           <td class="num" data-label="Set to">{{ d.installed }}</td>
