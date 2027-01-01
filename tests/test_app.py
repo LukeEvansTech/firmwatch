@@ -254,10 +254,8 @@ def test_pages_forms_health_and_metrics(env, monkeypatch):
         assert "Board X BMC: no version on the page" in client.get(path).text, path
     assert "Check now" in client.get("/runs").text and "Run now" not in client.get("/runs").text
     db.run("UPDATE products SET error = '' WHERE id = ?", pid)
-    rev = db.one("SELECT rev FROM products WHERE id = ?", pid)["rev"]
-    ok = client.post(
-        f"/products/{pid}", data={"rev": rev, "installed": "x"}, follow_redirects=False
-    )
+    seen = dict(db.one("SELECT rev, instance FROM products WHERE id = ?", pid))
+    ok = client.post(f"/products/{pid}", data=seen | {"installed": "x"}, follow_redirects=False)
     assert ok.status_code == 303
     # the form is on the page once per product and once to add: no ID is written twice
     ids = re.findall(r' id="([^"]+)"', client.get("/products").text)
@@ -267,7 +265,7 @@ def test_pages_forms_health_and_metrics(env, monkeypatch):
     assert re.search(folded, client.get("/products").text)
     back = client.get(ok.headers["location"]).text
     assert re.search(folded.replace('"fold">', '"fold" open>'), back)
-    assert client.post(f"/products/{pid}", data={"rev": rev, "installed": "y"}).status_code == 409
+    assert client.post(f"/products/{pid}", data=seen | {"installed": "y"}).status_code == 409
     assert client.post("/products", data={"name": "", "reader": "none"}).status_code == 400
     body = client.get("/metrics").text
     assert "firmwatch_products_behind 1" in body

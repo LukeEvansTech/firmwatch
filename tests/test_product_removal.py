@@ -158,6 +158,44 @@ def test_product_fetch_errors_refresh_outside_the_preserved_form(tmp_path, monke
     assert "Download failed" not in client.get("/products").text
 
 
+def test_an_edit_form_changes_only_the_product_it_was_drawn_for(tmp_path, monkeypatch):
+    monkeypatch.setenv("FIRMWATCH_DATA", str(tmp_path))
+    monkeypatch.setenv("FIRMWATCH_PUBLIC_URL", BASE)
+    settings = config.load()
+    db = store.open_db(settings.common.db_path)
+    pid = bmc(db)
+    client = TestClient(create_app(settings, db), base_url=BASE)
+
+    def shown():
+        page = client.get("/products").text
+        form = page.split(f'action="/products/{pid}"', 1)[1].split("</form>", 1)[0]
+        return dict(re.findall(r'type="hidden" name="([^"]+)" value="([^"]*)"', form))
+
+    def rows():
+        return [tuple(r) for r in db.all("SELECT * FROM products")]
+
+    def save(fields, name):
+        sent = fields | {"name": name}
+        return client.post(f"/products/{pid}", data=sent, follow_redirects=False).status_code
+
+    old = shown()
+    store.remove(db, pid, 1, store.confirmation(db, pid)["proof"])
+    assert bmc(db) == pid  # SQLite has reused the id and revision 1
+    current, before = shown(), rows()
+    assert old["rev"] == current["rev"] == "1"
+    without = {k: v for k, v in current.items() if k != "instance"}
+    for stale in (old, without, without | {"instance": ""}, current | {"rev": "2"}):
+        assert save(stale, "From an old tab") == 409
+        assert rows() == before
+
+    assert save(current, "Renamed") == 303
+    saved = db.one("SELECT name, rev, instance FROM products")
+    assert tuple(saved) == ("Renamed", 2, current["instance"])
+    assert save(current, "Renamed again") == 409
+    assert save(shown(), "Renamed again") == 303
+    assert db.one("SELECT name FROM products")["name"] == "Renamed again"
+
+
 def test_upload_requires_the_product_instance_and_revision_seen_on_the_form(tmp_path, monkeypatch):
     monkeypatch.setenv("FIRMWATCH_DATA", str(tmp_path))
     monkeypatch.setenv("FIRMWATCH_PUBLIC_URL", BASE)
