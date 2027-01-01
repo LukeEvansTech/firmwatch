@@ -445,6 +445,21 @@ def test_an_oversized_product_number_is_unknown_even_for_a_skip(env):  # noqa: F
     assert client.post(path + "/installed", json=undo | sent).status_code == 409
 
 
+def test_the_form_and_files_of_a_number_no_product_can_have_are_not_found(env):  # noqa: F811
+    s, db, _ = env
+    bmc(db)
+    last = 2**63 - 1  # the largest number SQLite can hold
+    db.run("UPDATE products SET id = ?", last)
+    client = TestClient(create_app(s, db), base_url="https://firmwatch.example.test")
+    for part in ("", "/form", "/files"):
+        assert client.get(f"/api/v1/products/{last}{part}").status_code == 200
+        unknown = client.get(f"/api/v1/products/99{part}")
+        assert unknown.status_code == 404
+        for number in (last + 1, 0, -(2**63) - 1):
+            response = client.get(f"/api/v1/products/{number}{part}")
+            assert (response.status_code, response.json()) == (404, unknown.json())
+
+
 def test_running_does_not_erase_failed_or_incomplete_coverage(env):  # noqa: F811
     s, db, state = env
     bmc(db)
