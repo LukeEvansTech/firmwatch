@@ -12,8 +12,9 @@ import collections
 import datetime as dt
 from typing import Any
 
-from fieldkit import pages, runs
+from fieldkit import pages
 from fieldkit import reports as fk
+from fieldkit import runs
 from fieldkit.db import DB
 
 from . import status
