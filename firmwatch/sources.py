@@ -11,7 +11,6 @@ import json
 import re
 import subprocess  # nosec B404: a fixed argument list, no shell
 import sys
-import threading
 import urllib.error
 import urllib.parse
 from html.parser import HTMLParser
@@ -21,14 +20,14 @@ from fieldkit import net
 
 from . import versions
 
-_BARE = threading.Lock()  # one fetch at a time changes the agent
 LIMIT = 4_000_000  # vendor pages are 20 to 150 KB; anything far bigger is not the page
 PAGE_SECONDS = 120  # for one request for a page, from connecting to its last byte
 SEARCH_SECONDS = 20  # for one product pattern on a page or one file pattern on all its links
 
 
-def _page(url: str) -> str:
-    return net.get_public(url, limit=LIMIT, deadline=PAGE_SECONDS).decode("utf-8", "replace")
+def _page(url: str, agent: str | None = None) -> str:
+    raw = net.get_public(url, limit=LIMIT, deadline=PAGE_SECONDS, user_agent=agent)
+    return raw.decode("utf-8", "replace")
 
 
 def fetch(url: str) -> str:
@@ -40,15 +39,7 @@ def fetch(url: str) -> str:
     except urllib.error.HTTPError as e:
         if e.code != 403:
             raise
-    # shortcut: the agent is fieldkit's process global, so a fetch on another thread may send
-    # the bare name first and be refused once; give get_public an agent of its own if that bites
-    with _BARE:
-        full = net.agent()
-        net.set_agent(full.split(" ")[0])
-        try:
-            return _page(url)
-        finally:
-            net.set_agent(full)
+    return _page(url, net.agent().split(" ")[0])
 
 
 class _Words(HTMLParser):

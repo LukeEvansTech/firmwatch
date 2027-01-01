@@ -111,6 +111,7 @@ def test_every_request_for_a_page_has_the_limit(monkeypatch):
     asked = []
 
     def get(url, **given):
+        given.pop("user_agent")  # the second has its own: test_agent.py
         asked.append(given)
         if len(asked) == 1:
             raise urllib.error.HTTPError(url, 403, "refused", None, None)
