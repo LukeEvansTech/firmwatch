@@ -16,7 +16,9 @@ PAGES = ("/", "/issues", "/devices", "/products", "/files", "/runs", "/notificat
 
 def tab(page) -> str:
     """The Issues tab as the page draws it, its count included."""
-    return re.sub(r"\s+", " ", re.search(r'<a href="/issues"[^>]*>(.*?)</a>', page.text, re.S)[1])
+    match = re.search(r'<a href="/issues"[^>]*>(.*?)</a>', page.text, re.S)
+    assert match is not None, f"Missing Issues tab on {page.url.path}"
+    return re.sub(r"\s+", " ", match[1])
 
 
 def test_every_failed_read_is_on_issues_and_counted_beside_the_tab(env):  # noqa: F811
