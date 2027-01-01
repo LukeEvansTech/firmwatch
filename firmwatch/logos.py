@@ -9,6 +9,7 @@ import json
 from collections.abc import Callable, Iterable
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse, Response
 from fieldkit import uploads
 from fieldkit.db import DB
@@ -93,7 +94,7 @@ def mount(app: FastAPI, db: DB, writes: list, refused: Callable[..., Response]) 
             png = await sent.read(BYTES + 1)
             name, replaces = str(form.get("name", "")), str(form.get("replaces", ""))
         try:
-            save(db, name, png, replaces)
+            await run_in_threadpool(save, db, name, png, replaces)
         except Refused as e:
             return refused(request, str(e))
         except Stale:
