@@ -21,7 +21,7 @@ from fieldkit.db import DB
 from pydantic import BaseModel
 
 from . import db as store
-from . import files, logos, notes, status, sweep
+from . import files, logos, notes, reports, status, sweep
 from .config import Settings
 
 HERE = Path(__file__).parent
@@ -33,6 +33,7 @@ TABS = [
     ("devices", "Devices", "/devices"),
     ("products", "Products", "/products"),
     ("files", "Files", "/files"),
+    ("reports", "Reports", "/reports"),
     ("runs", "Runs", "/runs"),
     ("alerts", "Notifications", "/notifications"),
     ("settings", "Settings", "/settings"),
@@ -280,6 +281,7 @@ def create_app(s: Settings, opened: DB | None = None, start_scheduler: bool = Fa
         return RedirectResponse(f"/files#p{row['product_id'] or ''}", status_code=303)
 
     pages.errors(app, tpl, version=s.common.version)
+    reports.mount(app, tpl, db, s.common.timezone, lambda request: chrome("reports"))
     pages.runs_page(
         app,
         tpl,

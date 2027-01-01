@@ -1,0 +1,222 @@
+{
+  "generated": "2026-03-18T12:00:00Z",
+  "sections": [
+    {
+      "kind": "stats",
+      "title": "The fleet now",
+      "note": "Every device against its product's latest version, as Updates and Devices show it. A version typed on a product's form is one device.",
+      "empty": "No device has an installed version yet.",
+      "items": [
+        {
+          "label": "Up to date",
+          "value": "3",
+          "note": "of 11 devices",
+          "tone": "ok"
+        },
+        {
+          "label": "Behind",
+          "value": "3",
+          "note": "of 11 devices",
+          "tone": "bad"
+        },
+        {
+          "label": "Skipped",
+          "value": "1",
+          "note": "of 11 devices"
+        },
+        {
+          "label": "Unknown",
+          "value": "1",
+          "note": "of 11 devices",
+          "tone": "warn"
+        },
+        {
+          "label": "Check failed",
+          "value": "1",
+          "note": "of 11 devices",
+          "tone": "bad"
+        },
+        {
+          "label": "Not checked yet",
+          "value": "1",
+          "note": "of 11 devices"
+        },
+        {
+          "label": "Not read",
+          "value": "1",
+          "note": "of 11 devices"
+        }
+      ]
+    },
+    {
+      "kind": "bars",
+      "title": "Devices behind",
+      "note": "How many of each product's devices are behind its latest version, and how many days ago that version was first read. How long a device has been behind is not recorded.",
+      "empty": "No device is behind.",
+      "rows": [
+        {
+          "label": "Board X BMC",
+          "value": 2,
+          "text": "2 of 4 · 10 days",
+          "share": 1.0
+        },
+        {
+          "label": "Drive D7 SSD",
+          "value": 1,
+          "text": "1 of 2 · 3 days",
+          "share": 0.5
+        }
+      ]
+    },
+    {
+      "kind": "bars",
+      "title": "Days since each latest version was first read",
+      "note": "Covers 5 of 7 products: the ones with a latest version read. A version that was already out when its product was first read is older than this says.",
+      "empty": "No latest version has been read yet.",
+      "rows": [
+        {
+          "label": "Under 7 days",
+          "value": 1,
+          "text": "1",
+          "share": 1.0
+        },
+        {
+          "label": "7 to 14 days",
+          "value": 1,
+          "text": "1",
+          "share": 1.0
+        },
+        {
+          "label": "14 to 21 days",
+          "value": 1,
+          "text": "1",
+          "share": 1.0
+        },
+        {
+          "label": "21 to 30 days",
+          "value": 1,
+          "text": "1",
+          "share": 1.0
+        },
+        {
+          "label": "30 to 90 days",
+          "value": 0,
+          "text": "0",
+          "share": 0.0
+        },
+        {
+          "label": "90 days or more",
+          "value": 1,
+          "text": "1",
+          "share": 1.0
+        }
+      ]
+    },
+    {
+      "kind": "bars",
+      "title": "Vendor reads that failed",
+      "note": "Checks in the last 30 days that did not read a product's latest version, of all its checks. 2 of 4 products checked were read every time. Issues lists what is failing now.",
+      "empty": "Every check in the last 30 days read its vendor.",
+      "rows": [
+        {
+          "label": "Camera hub",
+          "value": 2,
+          "text": "2 of 3",
+          "share": 1.0
+        },
+        {
+          "label": "Router R5",
+          "value": 1,
+          "text": "1 of 3",
+          "share": 0.5
+        }
+      ]
+    },
+    {
+      "kind": "trend",
+      "title": "Versions kept each week",
+      "note": "A version is counted in the week its first file was kept, fetched or uploaded, which is not the day its vendor released it. Covers only the 4 products with a kept file.",
+      "empty": "No whole week of kept files yet.",
+      "panels": [
+        {
+          "title": "",
+          "sentence": "3 versions in the last whole week, against 1 in the week before.",
+          "tone": "plain",
+          "emptyText": "No whole week of kept files yet.",
+          "points": [
+            {
+              "at": "2026-03-02",
+              "value": 1.0,
+              "label": "Week of 2 Mar 2026 · 1 version"
+            },
+            {
+              "at": "2026-03-09",
+              "value": 3.0,
+              "label": "Week of 9 Mar 2026 · 3 versions"
+            }
+          ],
+          "ticks": [
+            {
+              "value": 1.0,
+              "label": "1"
+            },
+            {
+              "value": 2.0,
+              "label": "2"
+            },
+            {
+              "value": 3.0,
+              "label": "3"
+            }
+          ],
+          "refs": [],
+          "line": {
+            "points": [
+              {
+                "at": "2026-03-02",
+                "value": 1.0
+              },
+              {
+                "at": "2026-03-09",
+                "value": 3.0
+              }
+            ]
+          }
+        }
+      ],
+      "figuresLabel": "Show the figures"
+    },
+    {
+      "kind": "bars",
+      "title": "Storage for each product",
+      "note": "7 files of 6 versions, 2.0 GB in all.",
+      "empty": "No file is kept yet.",
+      "rows": [
+        {
+          "label": "Board X BMC",
+          "value": 2147483648,
+          "text": "2.0 GB",
+          "share": 1.0
+        },
+        {
+          "label": "Router R5",
+          "value": 5242880,
+          "text": "5.0 MB",
+          "share": 0.0024
+        },
+        {
+          "label": "Removed product",
+          "value": 3145728,
+          "text": "3.0 MB",
+          "share": 0.0015
+        },
+        {
+          "label": "Drive D7 SSD",
+          "value": 1048576,
+          "text": "1.0 MB",
+          "share": 0.0005
+        }
+      ]
+    }
+  ]
+}
