@@ -28,7 +28,8 @@ TOP = 10  # the bars of a ranked section: a phone would scroll past fifty
 STANDINGS = ("current", "behind", "skipped", "unknown", "failed", "unchecked", "not-read")
 ALWAYS = STANDINGS[:4]
 EDGES = (7, 14, 21, 30, 90)  # days: the daily check cannot tell hours apart
-RENAMED = " A renamed product is counted from its new name on."  # the ledger has only names
+# The run ledger has only a product's name
+RENAMED = " Checks are kept by product name, so a renamed product is counted from its new name on."
 
 
 def days(stamp: Any, now: dt.datetime) -> int | None:
@@ -84,7 +85,7 @@ def behind(
         rows.append((p.row["name"], len(p.behind), text))
     shown, more = top(rows)
     unsure = n.total() - n["current"] - n["behind"] - n["skipped"]
-    missing = sum(not p.devices for p in prods if p.row["reader"] != "none")
+    missing = sum(not p.devices for p in prods)
     gaps = [f"{unsure} of {n.total()} could not be compared"] if unsure else []
     if missing:
         gaps.append(f"{pages.count(missing, 'product has', 'products have')} no installed version")
@@ -153,6 +154,9 @@ def kept(db: DB, tz: str, now: dt.datetime) -> list[dict[str, Any]]:
     files alone, read once so the two agree. A file is its product's under the name the product
     has now, as on Files. A removed product's is under the name it was kept with, marked as
     removed, so a product added later by that name is not given its files."""
+    # shortcut: a removed product's files are known by the names they were kept under, so one
+    # renamed between two files of a version and then removed has that version counted twice;
+    # keep the product's own mark with its files if that matters.
     versions = db.all(
         "SELECT COALESCE(p.name, f.product || ' (removed)') product, MIN(f.saved) first,"
         " SUM(f.size) bytes, COUNT(*) files FROM files f"

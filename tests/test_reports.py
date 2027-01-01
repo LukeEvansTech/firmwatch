@@ -158,8 +158,9 @@ def test_no_device_behind_is_not_said_of_one_whose_check_failed(env):  # noqa: F
     # and a product whose installed versions were never read has no device to be behind
     more = {"query": "bmc_info"} | QUERY
     store.add(db, product(name="Board X BMC", url="https://vendor.example/b", **PATTERN, **more))
+    store.add(db, product(name="Label printer", reader="none"))  # checked by hand, if at all
     assert section(db, "Devices behind")["empty"] == (
-        "No device is known to be behind: 1 of 1 could not be compared and 1 product has no"
+        "No device is known to be behind: 1 of 1 could not be compared and 2 products have no"
         " installed version."
     )
 
@@ -206,7 +207,7 @@ def test_failed_reads_are_of_products_alone_in_the_last_thirty_days(env):  # noq
         ("Router R5", 1, "1 of 3"),
     ]
     assert "2 of 4 products checked were read every time." in one["note"]
-    assert one["note"].endswith("A renamed product is counted from its new name on.")
+    assert one["note"].endswith("so a renamed product is counted from its new name on.")
 
 
 def test_a_check_s_other_reads_are_no_vendor_read_whatever_a_product_is_called(env):  # noqa: F811
@@ -232,8 +233,8 @@ def test_a_month_of_good_reads_says_so(env):  # noqa: F811
     one = section(db, "Vendor reads that failed")
     assert one["rows"] == []
     assert one["empty"] == (
-        "Every check in the last 30 days read its vendor."
-        " A renamed product is counted from its new name on."
+        "Every check in the last 30 days read its vendor. Checks are kept by product name, so a"
+        " renamed product is counted from its new name on."
     )
 
 
