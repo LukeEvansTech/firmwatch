@@ -25,6 +25,7 @@ def png(side=64, tail=b"", height=None):
 
 
 PIXELS = zlib.compress((b"\0" + b"\0" * 64) * 64)
+HEAD = chunk(b"IHDR", struct.pack(">IIBBBBB", 64, 64, 8, 0, 0, 0, 0))
 FILTER = zlib.compress((b"\x09" + b"\0" * 64) * 64)  # a row filter PNG does not have
 
 
@@ -93,7 +94,12 @@ def test_a_logo_is_replaced_only_when_it_is_the_one_shown(env):  # noqa: F811
         ("Acme", png()[:33]),  # the first part alone
         ("Acme", png()[:-12]),  # without its end
         ("Acme", png()[:-30]),  # cut short
-        ("Acme", png(20000)),  # larger than Pillow opens
+        ("Acme", png().replace(chunk(b"IDAT", PIXELS), b"")),
+        ("Acme", png()[:-1] + b"x"),
+        (
+            "Acme",
+            png().replace(HEAD, chunk(b"IHDR", b"\0\0\x4e\x20" * 2 + HEAD[16:21])),
+        ),  # 20000 wide
         ("Acme", png().replace(chunk(b"IDAT", PIXELS), chunk(b"IDAT", b""))),  # no pixels
         ("Acme", png().replace(chunk(b"IDAT", PIXELS), chunk(b"IDAT", b"junk"))),
         ("Acme", png().replace(chunk(b"IDAT", PIXELS), chunk(b"IDAT", FILTER))),
@@ -117,6 +123,11 @@ def test_one_product_reads_only_its_own_logos(env):  # noqa: F811
     assert list(logos.addresses(db, ["ACME", "fw-1", ""])) == ["acme"]
     one = store.add(db, product(name="Box", reader="none", maker="Acme"))
     assert client(s, db).get(f"/api/v1/products/{one}").json()["logo"]
+
+
+def test_an_upload_past_the_limit_is_refused_unread(env):  # noqa: F811
+    s, db, _ = env
+    assert send(client(s, db), "Acme", b"0" * (logos.BYTES * 2)).status_code == 413
 
 
 def test_two_logos_cannot_share_a_name_that_differs_in_case(env):  # noqa: F811

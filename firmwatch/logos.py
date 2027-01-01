@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterable
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
+from fieldkit import uploads
 from fieldkit.db import DB
 from PIL import Image
 
@@ -17,6 +18,7 @@ from .db import Refused, Stale
 
 BYTES = 256 * 1024
 SIDE = 1024
+END = b"\0\0\0\0IEND\xaeB`\x82"  # a PNG's last part, whole
 
 
 def addresses(db: DB, names: Iterable[str] | None = None) -> dict[str, str]:
@@ -33,6 +35,8 @@ def addresses(db: DB, names: Iterable[str] | None = None) -> dict[str, str]:
 
 def _square_png(data: bytes) -> bool:
     """Whether the file is a square PNG that can be drawn."""
+    if not data.endswith(END):
+        return False
     try:
         with Image.open(io.BytesIO(data), formats=["PNG"]) as picture:
             if picture.width != picture.height or picture.width > SIDE:
@@ -40,7 +44,7 @@ def _square_png(data: bytes) -> bool:
             picture.verify()  # every part's checksum, to the last
         with Image.open(io.BytesIO(data), formats=["PNG"]) as picture:
             picture.load()  # the pixels; a verified picture has to be opened again
-    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
+    except (OSError, SyntaxError, ValueError, IndexError, Image.DecompressionBombError):
         return False
     return True
 
@@ -82,13 +86,14 @@ def mount(app: FastAPI, db: DB, writes: list, refused: Callable[..., Response]) 
 
     @app.post("/logos", dependencies=writes)
     async def add_logo(request: Request):
-        form = await request.form()
-        sent = form.get("file")
-        if sent is None or isinstance(sent, str) or not sent.filename:
-            return refused(request, "Choose a picture to upload.")
-        png = await sent.read(BYTES + 1)
+        async with uploads.form(request, BYTES + 16384) as form:  # the other fields and headers
+            sent = form.get("file")
+            if sent is None or isinstance(sent, str) or not sent.filename:
+                return refused(request, "Choose a picture to upload.")
+            png = await sent.read(BYTES + 1)
+            name, replaces = str(form.get("name", "")), str(form.get("replaces", ""))
         try:
-            save(db, str(form.get("name", "")), png, str(form.get("replaces", "")))
+            save(db, name, png, replaces)
         except Refused as e:
             return refused(request, str(e))
         except Stale:
