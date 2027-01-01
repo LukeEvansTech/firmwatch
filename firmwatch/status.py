@@ -29,6 +29,25 @@ STATES = {
     "no-devices": ("No installed version", "warn"),
 }
 
+# The Issues page's groups, in its order: kind -> (heading, what is kept meanwhile).
+ISSUES = {
+    "latest": (  # products.error
+        "Latest version not read",
+        "The vendor could not be read. The last version read is kept, and the product shows"
+        " as Check failed, never as Up to date, until a check reads it again.",
+    ),
+    "installed": (  # products.devices_error
+        "Installed versions not read",
+        "The query did not give one version for every device. The devices last read are kept,"
+        " and none of them shows as Up to date until the query reads them again.",
+    ),
+    "file": (  # products.file_error
+        "File not fetched",
+        "The vendor's file for the latest version could not be kept. The next check tries"
+        " again; a file uploaded on Files settles it.",
+    ),
+}
+
 
 def state(p, installed: str) -> str:
     if p["reader"] == "none":
@@ -145,6 +164,21 @@ def skipped(prods: list[Product]) -> list[tuple[Product, Device]]:
 
 def by_hand(prods: list[Product]) -> list[tuple[Product, Device]]:
     return [(p, d) for p in prods for d in p.devices if d.by_hand]
+
+
+@dataclass
+class Issue:
+    """One read of one product that failed the last time it was tried."""
+
+    product: Product
+    kind: str  # a key of ISSUES
+    reason: str
+
+
+def issues(prods: list[Product]) -> list[Issue]:
+    """Every failed read, in the products' order: what the Issues page lists and its tab counts."""
+    kinds = (("latest", "error"), ("installed", "devices_error"), ("file", "file_error"))
+    return [Issue(p, kind, p.row[col]) for p in prods for kind, col in kinds if p.row[col]]
 
 
 def by_id(db: DB, product_id: int) -> Product | None:

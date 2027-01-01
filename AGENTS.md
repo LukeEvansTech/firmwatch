@@ -34,9 +34,14 @@ holds what the code does not say.
   library's seen table. A product has one current version, compared by its scheme; a pulled
   release that comes back, and the first read after a source changes, must not alert, which a
   set of seen keys cannot say.
-- **"Check now" is in the top bar of the app's own pages** (Updates, Devices, Products, Files),
-  above the status line that names each failed product, because Updates, not Runs, is the page
-  that is kept open. The shared pages (Runs, Notifications, 404) keep the library's layout.
+- **"Check now" is in the top bar of the app's own pages** (Updates, Issues, Devices, Products,
+  Files), because Updates, not Runs, is the page that is kept open. The shared pages (Runs,
+  Notifications, 404) keep the library's layout.
+- **Failed reads have a page of their own** (owner's decision, 2026-12-28): Issues lists every
+  read that failed the last time it was tried (`status.issues`: a vendor's version, the installed
+  versions, a file), with what is kept meanwhile and where to fix it, and its tab carries the
+  count on every page. The status line under the bar says how the last check went and names no
+  product.
 - **The phone's own routes are in `web.py`** (`web.phone`): short routes over the pages' own writes do not make a module.
 - **`tests/fixtures/phone` is the phone app's source for its fixtures.** A change to the phone's
   JSON is made here first (`FIXTURES=write python -m pytest tests/test_phone.py`), then copied

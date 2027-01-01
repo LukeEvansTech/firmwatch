@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% from "_macros.html" import source, title %}
+{% block title %}Issues{% endblock %}
+{% block main %}
+{{ fkp.page_head("Issues", level=1, note="What could not be read or kept the last time it was tried. Each goes when its next read works.") }}
+<div data-runs-panel="issues" id="issues">
+{% for kind, heading, lead, found in groups %}
+<section class="panel" id="{{ kind }}">
+  {{ fkp.panel_head(heading, count=found | length, lead=lead) }}
+  <div class="scroll" tabindex="0" role="region" aria-label="{{ heading }}">
+    <table>
+      <thead>
+        <tr>
+          <th>Product</th><th>Why</th>
+          {% if kind == "latest" %}<th data-sort="words">Kept</th><th>Tried</th>
+          {% elif kind == "installed" %}<th>Kept</th><th>Last read</th>
+          {% else %}<th data-sort="words">Version</th>{% endif %}
+          <th>Fix</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for i in found %}{% set p = i.product %}{% set edit = "/products?open=" ~ p.row["id"] ~ "#p" ~ p.row["id"] %}
+        <tr>
+          <td>{{ title(p.row) }}</td>
+          <td data-label="Why">{{ i.reason }}</td>
+          {% if kind == "latest" %}
+          <td class="num" data-label="Kept">{{ p.row["latest"] or "No version yet" }}</td>
+          <td data-label="Tried">{{ p.row["checked"] | ago }}</td>
+          <td data-label="Fix">{% if p.row["url"] %}{{ source(p.row) }} · {% endif %}<a href="{{ edit }}">Edit the product</a></td>
+          {% elif kind == "installed" %}
+          <td data-label="Kept">{{ fkp.count(p.devices | length, "device") if p.devices else "No device yet" }}</td>
+          <td data-label="Last read">{{ p.row["devices_read"] | ago }}</td>
+          <td data-label="Fix"><a href="/devices">See its devices</a> · <a href="{{ edit }}">Edit the query</a></td>
+          {% else %}
+          <td class="num" data-label="Version">{{ p.row["latest"] }}</td>
+          <td data-label="Fix"><a href="/files#p{{ p.row['id'] }}">Upload the file</a></td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% else %}
+<section class="panel">
+  {{ fkp.empty("No issues", "Every vendor, every installed version and every file was read the last time it was tried.") }}
+</section>
+{% endfor %}
+</div>
+{% endblock %}

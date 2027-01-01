@@ -75,8 +75,8 @@ def test_a_file_out_of_time_is_left_for_the_next_check(env, slow, connects):  # 
     assert slow["asked"] == [(60, 3600)]
     assert error(db, pid) == LATE
     assert not on_disk(s) and not db.all("SELECT * FROM files")
-    page = TestClient(create_app(s, db), base_url=BASE).get("/products")
-    assert f"Router file fetch failed: {LATE}" in page.text
+    page = TestClient(create_app(s, db), base_url=BASE).get("/issues")
+    assert "File not fetched" in page.text and LATE in page.text
     slow["after"] = None
     sweep.run(db, s)
     assert error(db, pid) is None
