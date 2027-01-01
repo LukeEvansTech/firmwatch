@@ -53,7 +53,7 @@ FILES = [  # product, version, bytes, kept
     ("Router R5", "5.6.0", 0.5 * MB, "2026-03-04 08:00:00"),  # a second file of one version
     ("Router R5", "5.6.1", 1.5 * MB, "2026-03-10 08:00:00"),
     ("Board X BMC", "1.4.2", 2048 * MB, "2026-03-10 08:00:00"),
-    ("Removed product", "1.0", 3 * MB, "2026-03-12 08:00:00"),  # its files stay
+    ("Old camera", "1.0", 3 * MB, "2026-03-12 08:00:00"),  # removed since: its files stay
     ("Drive D7 SSD", "9.0.3", 1 * MB, "2026-03-17 08:00:00"),  # the week in progress
 ]
 
@@ -69,7 +69,7 @@ def check(db, started, read):
     rows = [(name, None if ok else "HTTP 503") for name, ok in read.items()]
     # none of these names a product, so none is a vendor read, failed or not
     rows += [("Installed versions", "not read for Board X BMC"), ("Files", None)]
-    rows += [("Release notes", "TimeoutError"), ("Removed product", "HTTP 404")]
+    rows += [("Release notes", "TimeoutError"), ("Old camera", "HTTP 404")]
     for name, error in rows:
         db.run(
             "INSERT INTO run_sources (run_id, name, count, error) VALUES (?, ?, ?, ?)",
@@ -155,6 +155,13 @@ def test_no_device_behind_is_not_said_of_one_whose_check_failed(env):  # noqa: F
     one = section(db, "Devices behind")
     assert one["rows"] == []
     assert one["empty"] == "No device is known to be behind: 1 of 1 could not be compared."
+    # and a product whose installed versions were never read has no device to be behind
+    more = {"query": "bmc_info"} | QUERY
+    store.add(db, product(name="Board X BMC", url="https://vendor.example/b", **PATTERN, **more))
+    assert section(db, "Devices behind")["empty"] == (
+        "No device is known to be behind: 1 of 1 could not be compared and 1 product has no"
+        " installed version."
+    )
 
 
 def test_devices_behind_are_counted_for_each_product_the_most_first(env):  # noqa: F811
@@ -199,6 +206,7 @@ def test_failed_reads_are_of_products_alone_in_the_last_thirty_days(env):  # noq
         ("Router R5", 1, "1 of 3"),
     ]
     assert "2 of 4 products checked were read every time." in one["note"]
+    assert one["note"].endswith("A renamed product is counted from its new name on.")
 
 
 def test_a_check_s_other_reads_are_no_vendor_read_whatever_a_product_is_called(env):  # noqa: F811
@@ -223,7 +231,10 @@ def test_a_month_of_good_reads_says_so(env):  # noqa: F811
     check(db, "2026-03-17 06:00:00", {"Switch S24": True})
     one = section(db, "Vendor reads that failed")
     assert one["rows"] == []
-    assert one["empty"] == "Every check in the last 30 days read its vendor."
+    assert one["empty"] == (
+        "Every check in the last 30 days read its vendor."
+        " A renamed product is counted from its new name on."
+    )
 
 
 def test_a_version_is_counted_in_the_week_its_first_file_was_kept(env):  # noqa: F811
@@ -242,7 +253,7 @@ def test_storage_is_summed_for_each_product_the_largest_first(env):  # noqa: F81
     assert [(r["label"], r["value"], r["text"]) for r in one["rows"]] == [
         ("Board X BMC", 2048 * MB, "2.0 GB"),
         ("Router R5", 5 * MB, "5.0 MB"),
-        ("Removed product", 3 * MB, "3.0 MB"),
+        ("Old camera (removed)", 3 * MB, "3.0 MB"),
         ("Drive D7 SSD", 1 * MB, "1.0 MB"),
     ]
     assert one["note"] == "7 files of 6 versions, 2.0 GB in all."
@@ -259,6 +270,23 @@ def test_a_renamed_product_s_files_are_one_product_s(env):  # noqa: F811
     one = section(db, "Storage for each product")
     assert (one["rows"][1]["label"], one["rows"][1]["text"]) == ("Router R5 Pro", "6.0 MB")
     assert one["note"] == "8 files of 6 versions, 2.0 GB in all."  # no version counted twice
+
+
+def test_a_product_added_by_a_removed_one_s_name_is_not_given_its_files(env):  # noqa: F811
+    _, db = seeded(env)
+    store.add(db, product(name="Old camera", url="https://vendor.example/c", **PATTERN))
+    db.run(
+        "INSERT INTO files (product_id, product, version, name, size, sha256, origin, saved)"
+        " VALUES (?, 'Old camera', '1.0', 'new.bin', ?, '', 'upload', ?)",
+        *(pid(db, "Old camera"), 2 * MB, "2026-03-13 08:00:00"),
+    )
+    rows = section(db, "Storage for each product")["rows"]
+    assert [(r["label"], r["text"]) for r in rows[2:4]] == [
+        ("Old camera (removed)", "3.0 MB"),
+        ("Old camera", "2.0 MB"),
+    ]
+    (panel,) = section(db, "Versions kept each week")["panels"]
+    assert panel["points"][-1]["value"] == 4.0  # the same version number, of two products
 
 
 def test_an_empty_database_says_so_in_every_section(env):  # noqa: F811

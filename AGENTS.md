@@ -45,7 +45,8 @@ holds what the code does not say.
   product.
 - **The phone's own routes are in `web.py`** (`web.phone`): short routes over the pages' own writes do not make a module.
 - **`tests/fixtures/phone` is the phone app's source for its fixtures.** A change to the phone's
-  JSON is made here first (`FIXTURES=write python -m pytest tests/test_phone.py`), then copied
+  JSON is made here first (`FIXTURES=write python -m pytest tests/test_phone.py tests/test_reports.py`,
+  then Prettier on `reports.json`), then copied
   to the phone app.
 
 - **Logos are data, not code** (`logos.py`): a maker's or a host's square PNG, added on

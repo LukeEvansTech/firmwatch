@@ -28,6 +28,7 @@ TOP = 10  # the bars of a ranked section: a phone would scroll past fifty
 STANDINGS = ("current", "behind", "skipped", "unknown", "failed", "unchecked", "not-read")
 ALWAYS = STANDINGS[:4]
 EDGES = (7, 14, 21, 30, 90)  # days: the daily check cannot tell hours apart
+RENAMED = " A renamed product is counted from its new name on."  # the ledger has only names
 
 
 def days(stamp: Any, now: dt.datetime) -> int | None:
@@ -71,8 +72,9 @@ def behind(
     prods: list[status.Product], n: collections.Counter[str], now: dt.datetime
 ) -> dict[str, Any]:
     """The products with a device behind, the most devices first. A device whose check failed
-    or whose version cannot be read is not known to be up to date, so with none behind the
-    section says how many it could not compare, as Updates does."""
+    or whose version cannot be read is not known to be up to date, and a product with no
+    installed version has no device to compare, so with none behind the section says what it
+    could not judge, as Updates does."""
     rows = []
     for p in sorted((p for p in prods if p.behind), key=lambda p: (-len(p.behind), p.row["name"])):
         text = f"{len(p.behind)} of {len(p.devices)}"
@@ -81,7 +83,11 @@ def behind(
             text += f" · {pages.count(since, 'day')}"
         rows.append((p.row["name"], len(p.behind), text))
     shown, more = top(rows)
-    unsure = n.total() - n["current"] - n["behind"] - n["skipped"]  # as Updates counts them
+    unsure = n.total() - n["current"] - n["behind"] - n["skipped"]
+    missing = sum(not p.devices for p in prods if p.row["reader"] != "none")
+    gaps = [f"{unsure} of {n.total()} could not be compared"] if unsure else []
+    if missing:
+        gaps.append(f"{pages.count(missing, 'product has', 'products have')} no installed version")
     return fk.bars(
         "Devices behind",
         shown,
@@ -89,8 +95,8 @@ def behind(
         " days that has been its latest version. How long a device has been behind is not"
         " recorded." + more,
         empty=(
-            f"No device is known to be behind: {unsure} of {n.total()} could not be compared."
-            if unsure
+            f"No device is known to be behind: {' and '.join(gaps)}."
+            if gaps
             else "No device is behind."
         ),
     )
@@ -115,8 +121,9 @@ def failed(db: DB, now: dt.datetime) -> dict[str, Any]:
     product at each check, under its name, and rows for the other reads a check makes, which
     are no vendor read whatever a product is called."""
     # shortcut: a product is known to the ledger by its name, so one that was renamed is
-    # counted from its new name on, and one that takes a removed product's name takes its
-    # checks too; give the ledger the product's number if that matters.
+    # counted from its new name on (the page says so), one that takes a removed product's
+    # name takes its checks too, and one named as a check's own read is left out with it;
+    # give the ledger the product's number if that matters.
     since = (now - dt.timedelta(days=WINDOW)).strftime(runs.FORMAT)
     rows = db.all(
         "SELECT s.name, COUNT(*) n, COUNT(s.error) bad FROM run_sources s"
@@ -132,9 +139,9 @@ def failed(db: DB, now: dt.datetime) -> dict[str, Any]:
         shown,
         note=f"Checks in the last {WINDOW} days that did not read a product's latest version, of"
         f" all its checks. {len(rows) - len(bad)} of {pages.count(len(rows), 'product')} checked"
-        " were read every time. Issues lists what is failing now." + more,
+        " were read every time. Issues lists what is failing now." + RENAMED + more,
         empty=(
-            f"Every check in the last {WINDOW} days read its vendor."
+            f"Every check in the last {WINDOW} days read its vendor." + RENAMED
             if rows
             else f"No vendor was checked in the last {WINDOW} days."
         ),
@@ -144,11 +151,12 @@ def failed(db: DB, now: dt.datetime) -> dict[str, Any]:
 def kept(db: DB, tz: str, now: dt.datetime) -> list[dict[str, Any]]:
     """The versions kept each week, and what each product's files take. Both are of the kept
     files alone, read once so the two agree. A file is its product's under the name the product
-    has now, as on Files, and a removed product's under the name it was kept with."""
+    has now, as on Files. A removed product's is under the name it was kept with, marked as
+    removed, so a product added later by that name is not given its files."""
     versions = db.all(
-        "SELECT COALESCE(p.name, f.product) product, MIN(f.saved) first, SUM(f.size) bytes,"
-        " COUNT(*) files FROM files f LEFT JOIN products p ON p.id = f.product_id"
-        " GROUP BY 1, f.version"
+        "SELECT COALESCE(p.name, f.product || ' (removed)') product, MIN(f.saved) first,"
+        " SUM(f.size) bytes, COUNT(*) files FROM files f"
+        " LEFT JOIN products p ON p.id = f.product_id GROUP BY 1, f.version"
     )
     sizes: collections.Counter[str] = collections.Counter()
     for v in versions:

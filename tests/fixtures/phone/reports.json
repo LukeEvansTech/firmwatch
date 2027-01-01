@@ -115,8 +115,8 @@
     {
       "kind": "bars",
       "title": "Vendor reads that failed",
-      "note": "Checks in the last 30 days that did not read a product's latest version, of all its checks. 2 of 4 products checked were read every time. Issues lists what is failing now.",
-      "empty": "Every check in the last 30 days read its vendor.",
+      "note": "Checks in the last 30 days that did not read a product's latest version, of all its checks. 2 of 4 products checked were read every time. Issues lists what is failing now. A renamed product is counted from its new name on.",
+      "empty": "Every check in the last 30 days read its vendor. A renamed product is counted from its new name on.",
       "rows": [
         {
           "label": "Camera hub",
@@ -205,7 +205,7 @@
           "share": 0.0024
         },
         {
-          "label": "Removed product",
+          "label": "Old camera (removed)",
           "value": 3145728,
           "text": "3.0 MB",
           "share": 0.0015
