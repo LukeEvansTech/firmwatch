@@ -384,7 +384,6 @@ def _mail(db: DB, s: Settings, due: list[status.Product]) -> str:
         d=design.mail("firmwatch"),
         due=due,
         outstanding=outstanding,
-        link=c.link,
         open=mail.open_link(c, "/", "updates"),  # the Updates page, and its tab on the phone
         subject=subject,
         heading=count,
