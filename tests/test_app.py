@@ -918,7 +918,9 @@ def test_the_mail_s_one_button_opens_the_updates_page_and_the_mail_records_nothi
         assert "Board X BMC" in part and ": read" not in part and sweep.INSTALLED not in part
     assert "Skip" not in mailed[0] and "/mail/" not in mailed[0] and "Vendor page" in mailed[0]
     assert mailed[0].count("Open in Firmwatch") == 1
-    [link] = re.findall(r'href="([^"]*/open\?[^"]*)"', mailed[0])
+    # the button and "Open Firmwatch" at the foot
+    button, link = re.findall(r'href="([^"]*/open\?[^"]*)"', mailed[0])
+    assert button == link and f'href="{BASE}/"' not in mailed[0]
     client = TestClient(create_app(s, db), base_url=BASE, follow_redirects=False)
 
     def sent_to(agent):
